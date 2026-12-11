@@ -21,6 +21,7 @@ const WS_PATH = /^\/v1\/rooms\/([A-Za-z0-9_-]{22})\/ws$/;
 /** A client that said it is in the foreground within this window gets no push (it rings in the app). */
 export const FOREGROUND_MS = 15_000;
 const MAX_CT = 8192;
+const PUSH_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 export async function sha256hex(s: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -110,6 +111,7 @@ export class Room extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, msg: string | ArrayBuffer): Promise<void> {
+    if (ws.readyState !== WebSocket.READY_STATE_OPEN) return;
     const att = ws.deserializeAttachment() as Attachment;
     if (typeof msg !== "string") {
       this.open(other(att.role))[0]?.send(msg);
@@ -120,27 +122,46 @@ export class Room extends DurableObject<Env> {
     if (att.role === "client" && m.t === "fg") {
       ws.serializeAttachment({ ...att, fg: Date.now() } satisfies Attachment);
     } else if (att.role === "phone" && m.t === "push") {
-      send(ws, { t: "pushed", ...(await this.push(m)) });
+      this.ctx.waitUntil(this.replyPush(ws, m));
     }
   }
 
-  private async push(m: Record<string, unknown>): Promise<{ sent: boolean; status: number }> {
-    const { device, ct, iv, force } = m;
-    if (typeof device !== "string" || !DEVICE_RE.test(device) || typeof ct !== "string" || ct.length === 0 ||
-        ct.length > MAX_CT || typeof iv !== "string" || !IV_RE.test(iv)) return { sent: false, status: 400 };
+  private async replyPush(ws: WebSocket, m: Record<string, unknown>): Promise<void> {
+    const result = await this.push(m);
+    if (ws.readyState === WebSocket.READY_STATE_OPEN) send(ws, { t: "pushed", ...result });
+  }
+
+  private async push(m: Record<string, unknown>): Promise<{
+    id?: string;
+    sent: boolean;
+    status: number;
+    reason?: "foreground" | "bad_request" | "network";
+  }> {
+    const { device, ct, iv, force, id } = m;
+    const validId = id === undefined || (typeof id === "string" && PUSH_ID_RE.test(id));
+    const withId = typeof id === "string" && PUSH_ID_RE.test(id) ? { id } : {};
+    const result = (
+      sent: boolean,
+      status: number,
+      reason?: "foreground" | "bad_request" | "network",
+    ) => ({ ...withId, sent, status, ...(reason ? { reason } : {}) });
+
+    if (!validId || typeof device !== "string" || !DEVICE_RE.test(device) || typeof ct !== "string" || ct.length === 0 ||
+        ct.length > MAX_CT || typeof iv !== "string" || !IV_RE.test(iv)) return result(false, 0, "bad_request");
     const client = this.open("client")[0];
     const fg = client ? (client.deserializeAttachment() as Attachment).fg : 0;
-    if (force !== true && Date.now() - fg < FOREGROUND_MS) return { sent: false, status: 0 };
+    if (force !== true && Date.now() - fg < FOREGROUND_MS) return result(false, 0, "foreground");
     const base = (this.env.BARK_URL || "https://api.day.app").replace(/\/+$/, "");
     try {
       const r = await fetch(`${base}/${device}`, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ ciphertext: ct, iv }).toString(),
+        signal: AbortSignal.timeout(10_000),
       });
-      return { sent: r.ok, status: r.status };
+      return result(r.ok, r.status);
     } catch {
-      return { sent: false, status: 0 };
+      return result(false, 0, "network");
     }
   }
 

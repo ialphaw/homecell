@@ -1,6 +1,6 @@
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sha256hex } from "../src/index";
+import { Room, sha256hex } from "../src/index";
 
 // The main Worker's fetch handler (`exports` is untyped without `wrangler types`).
 const relay = (exports as unknown as { default: Fetcher }).default;
@@ -144,7 +144,7 @@ describe("sockets", () => {
 });
 
 describe("push", () => {
-  const push = { t: "push", device: "AbCd_1234", ct: "Y2lwaGVy", iv: "abcdefgh12345678" };
+  const push = { t: "push", id: "push-1", device: "AbCd_1234", ct: "Y2lwaGVy", iv: "abcdefgh12345678" };
 
   async function pushed(phone: Sock, n: number): Promise<Record<string, unknown>> {
     await until(() => phone.texts.filter((m) => m.t === "pushed").length === n);
@@ -156,7 +156,7 @@ describe("push", () => {
     const { room } = await createRoom();
     const phone = await connect(room, "phone", PHONE);
     phone.ws.send(JSON.stringify(push));
-    expect(await pushed(phone, 1)).toEqual({ t: "pushed", sent: true, status: 200 });
+    expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: true, status: 200 });
     expect(spy).toHaveBeenCalledTimes(1);
     const [url, init] = spy.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://bark.test/AbCd_1234");
@@ -174,9 +174,9 @@ describe("push", () => {
     client.ws.send(new Uint8Array([0]));
     await until(() => phone.bins.length === 1);
     phone.ws.send(JSON.stringify(push));
-    expect(await pushed(phone, 1)).toEqual({ t: "pushed", sent: false, status: 0 });
-    phone.ws.send(JSON.stringify({ ...push, force: true }));
-    expect(await pushed(phone, 2)).toEqual({ t: "pushed", sent: true, status: 200 });
+    expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: false, status: 0, reason: "foreground" });
+    phone.ws.send(JSON.stringify({ ...push, id: "push-2", force: true }));
+    expect(await pushed(phone, 2)).toEqual({ t: "pushed", id: "push-2", sent: true, status: 200 });
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
@@ -185,8 +185,67 @@ describe("push", () => {
     const { room } = await createRoom();
     const phone = await connect(room, "phone", PHONE);
     phone.ws.send(JSON.stringify({ ...push, iv: "short" }));
-    expect(await pushed(phone, 1)).toEqual({ t: "pushed", sent: false, status: 400 });
+    expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: false, status: 0, reason: "bad_request" });
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid push id without calling Bark", async () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    phone.ws.send(JSON.stringify({ ...push, id: "invalid id" }));
+    expect(await pushed(phone, 1)).toEqual({ t: "pushed", sent: false, status: 0, reason: "bad_request" });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("reports Bark network failures", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    phone.ws.send(JSON.stringify({ ...push, force: true }));
+    expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: false, status: 0, reason: "network" });
+  });
+  it("sets a ten-second timeout on Bark fetch", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    phone.ws.send(JSON.stringify({ ...push, force: true }));
+    expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: true, status: 200 });
+    expect(timeout).toHaveBeenCalledWith(10_000);
+  });
+
+  it("ignores messages from sockets that are no longer open", async () => {
+    const socket = {
+      readyState: WebSocket.READY_STATE_CLOSED,
+      deserializeAttachment: () => { throw new Error("closed socket was inspected"); },
+    } as unknown as WebSocket;
+    const room = Object.create(Room.prototype) as Room;
+
+    await expect(room.webSocketMessage(socket, JSON.stringify(push))).resolves.toBeUndefined();
+  });
+
+  it("keeps request ids attached when Bark responses complete out of order", async () => {
+    const bark = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      // Workerd rejects a deferred Response created/resolved by the test outside its Durable Object context.
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      return new Response("{}", { status: 200 });
+    });
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    const client = await connect(room, "client", CLIENT);
+    phone.ws.send(JSON.stringify({ ...push, id: "request-1", force: true }));
+    await until(() => bark.mock.calls.length === 1);
+
+    client.ws.send(JSON.stringify({ t: "fg" }));
+    client.ws.send(new Uint8Array([0]));
+    await until(() => phone.bins.length === 1);
+    phone.ws.send(JSON.stringify({ ...push, id: "request-2" }));
+    expect(await pushed(phone, 1)).toEqual({
+      t: "pushed", id: "request-2", sent: false, status: 0, reason: "foreground",
+    });
+
+    expect(await pushed(phone, 2)).toEqual({ t: "pushed", id: "request-1", sent: true, status: 200 });
   });
 
   it("ignores push requests from the client role", async () => {
