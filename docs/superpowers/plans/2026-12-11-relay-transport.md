@@ -20,7 +20,7 @@
 - Foreground suppression window 15 000 ms at the relay; iPhone sends `{"t":"fg"}` every 10 s while active.
 - Reconnect backoff: Android 1, 2, 4 … capped at 60 s; iPhone 1, 2, 4 … capped at 30 s.
 - Never log the enrollment token, room secrets, Bark device key or Bark key.
-- Android: JDK 17 at `/opt/homebrew/opt/openjdk@17`, SDK at `~/Library/Android/sdk`; run Gradle as `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew --console=plain …` from `android/`.
+- Android: project-local toolchain in `.tools/` (git-ignored): run Gradle as `source /Users/amirabbasvaziri/Development/projects/iphone_fuckup/.tools/env.sh && ./gradlew --console=plain …` from `android/`. Never install anything globally (no brew, no global npm/pip, nothing under ~/ outside the project); Docker images are fine.
 - Android strings: add every new user-visible string to `values/strings.xml` and `values-fa/strings.xml` (Persian).
 - New Kotlin files live in package `app.tether.relay` (`android/app/src/main/java/app/tether/relay/`), tests in `android/app/src/test/java/app/tether/relay/`.
 - Implementers never dispatch subagents.

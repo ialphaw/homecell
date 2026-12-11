@@ -1,5 +1,6 @@
 .DS_Store
 .superpowers/
+.tools/
 .build/
 .swiftpm/
 # The Swift SDK is a library: its dependency versions are resolved by the package that uses it.
