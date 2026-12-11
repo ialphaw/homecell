@@ -4,6 +4,8 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import app.tether.data.CallLogRepo
 import app.tether.data.ContactsRepo
 import app.tether.data.SimRepo
@@ -11,6 +13,10 @@ import app.tether.data.SmsRepo
 import app.tether.link.Hub
 import app.tether.link.Keys
 import app.tether.telecom.CallRegistry
+import app.tether.relay.RelayClient
+import app.tether.relay.RelayStore
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class TetherApp : Application() {
     lateinit var keys: Keys; private set
@@ -20,6 +26,7 @@ class TetherApp : Application() {
     lateinit var callLog: CallLogRepo; private set
     lateinit var lists: app.tether.data.Lists; private set
     lateinit var hub: Hub; private set
+    lateinit var relay: RelayClient; private set
     /** Texts a client scheduled, sent from here at their time (also without a client). */
     lateinit var scheduled: app.tether.data.ScheduledSms; private set
     val prefs by lazy { getSharedPreferences("app", Context.MODE_PRIVATE) }
@@ -33,6 +40,13 @@ class TetherApp : Application() {
         callLog = CallLogRepo(this, sims)
         lists = app.tether.data.Lists(this)
         CallRegistry.app = this
+        val mainHandler = Handler(Looper.getMainLooper())
+        relay = RelayClient(
+            RelayStore(this),
+            OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build(),
+            onTransport = { hub.onTransport(it) },
+            schedule = { delayMs, block -> mainHandler.postDelayed({ block() }, delayMs) },
+        )
         hub = Hub(this)
         scheduled = app.tether.data.ScheduledSms(this)
         // A boot, an update or any start: the alarm for the next scheduled text (alarms do not survive a reboot).

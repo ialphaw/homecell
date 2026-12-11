@@ -2,6 +2,7 @@ package app.tether.relay
 
 import java.util.Base64
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,6 +47,8 @@ class RelayConfigTest {
         )
         assertTrue(!pairParam.contains('='))
     }
+
+    @Test fun toStringDoesNotExposeSecrets() { val config = RelayConfig("https://relay.example", "room", "phone-secret", "client-secret"); assertFalse(config.toString().contains(config.phoneSecret) || config.toString().contains(config.clientSecret)) }
 
     @Test fun hashesUtf8TextAsLowercaseSha256Hex() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", RelayConfig.sha256Hex("abc"))

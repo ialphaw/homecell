@@ -38,6 +38,7 @@ class LinkService : Service() {
         else startForeground(NOTIF_LINK, notification())   // Android 8-9: no service types
         running = this
         app.hub.startBackground()
+        app.relay.start()
         app.hub.addListener(uiListener)
         ble = BlePeripheral(this) { t -> app.hub.onTransport(t) }
         startBle()
@@ -91,6 +92,7 @@ class LinkService : Service() {
 
     override fun onDestroy() {
         running = null
+        app.relay.stop()
         app.hub.removeListener(uiListener)
         runCatching { unregisterReceiver(btReceiver) }
         runCatching { unregisterReceiver(batteryReceiver) }

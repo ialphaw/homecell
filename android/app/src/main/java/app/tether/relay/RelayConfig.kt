@@ -33,6 +33,9 @@ data class RelayConfig(
     fun pairParam(): String = Base64.getUrlEncoder().withoutPadding()
         .encodeToString("${normalizedBaseUrl()}|$room|$clientSecret".toByteArray(Charsets.UTF_8))
 
+    override fun toString(): String =
+        "RelayConfig(baseUrl=$baseUrl, room=$room, phoneSecret=***, clientSecret=***)"
+
     private fun normalizedBaseUrl(): String = baseUrl.trimEnd('/')
 
     companion object {

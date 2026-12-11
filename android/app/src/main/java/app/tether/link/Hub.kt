@@ -41,6 +41,8 @@ import app.tether.telecom.CallRegistry
 import app.tether.helper.CallAudio
 import app.tether.helper.LocalMutes
 import app.tether.helper.MicPath
+import app.tether.relay.RelayPush
+import app.tether.relay.RelayTransport
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -114,6 +116,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     fun callClientName(): String? = audio.announcedOwner()?.name
     private val radioPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val endedSent = ConcurrentHashMap<String, Long>()
+    private val relayRingingCalls = ConcurrentHashMap.newKeySet<String>()
     private val unreadPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var lastUnread = ""
     /** Slow helper work (network switches up to ~50 s, self-test up to 40 s) runs here, not on the hub thread
@@ -181,7 +184,17 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         if (app.prefs.getBoolean("airplane_by_tether", false)) bg { airplaneFailSafe(true) }
         // Call events go out from the Telecom callback itself, ahead of anything queued (ring latency).
         CallRegistry.addListener { info -> onCall(info) }
-        app.sms.observe { s -> if (forwardable(s)) targets(real = !TestGuards.isTestNumber(s.addr)).forEach { it.send(Message(T.SMS_NEW, JSONObject().put("item", s.json()))); if (!app.lists.isMuted(s.thread)) wake(it) } }
+        app.sms.observe { s ->
+            if (forwardable(s)) {
+                val testNumber = TestGuards.isTestNumber(s.addr)
+                targets(real = !testNumber).forEach {
+                    it.send(Message(T.SMS_NEW, JSONObject().put("item", s.json())))
+                    if (!app.lists.isMuted(s.thread)) wake(it)
+                }
+                if (s.box == 1 && !testNumber && !app.lists.isMuted(s.thread))
+                    app.relay.push(RelayPush.sms(app.contacts.nameFor(s.addr) ?: s.addr, s.body))
+            }
+        }
         // Start from the newest row now, so the first call logged after a restart is pushed live too.
         bg { if (lastCallId < 0) lastCallId = app.callLog.since(0, 1).lastOrNull()?.id ?: 0 }
         app.callLog.observe { bg { pushRecentCalls() } }
@@ -912,7 +925,9 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     }
 
     /** GATT notification on the wake characteristic: reliably wakes a suspended iPhone app. */
-    fun wake(c: Connection): String = LinkService.running?.peripheral?.wake(c.transport.address) ?: "no peripheral"
+    fun wake(c: Connection): String =
+        if (c.transport is RelayTransport) "relay: no wake"
+        else LinkService.running?.peripheral?.wake(c.transport.address) ?: "no peripheral"
 
     /**
      * Call info as one client sees it. `elsewhere` = the call's audio is on another client (it was answered
@@ -926,7 +941,24 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         return o
     }
 
+    private fun relaySimLabel(info: CallInfo): String? {
+        val active = app.sims.sims()
+        if (active.size <= 1) return null
+        val sub = info.sub ?: return null
+        return active.firstOrNull { it.optInt("sub", Int.MIN_VALUE) == sub }
+            ?.optString("name")
+            ?.takeIf { it.isNotBlank() }
+    }
+
     private fun onCall(info: CallInfo) {
+        if (info.dir == "in" && info.state == "ringing" && !CallRegistry.isTestCall(app, info.cid)) {
+            if (relayRingingCalls.add(info.cid) &&
+                !app.relay.push(RelayPush.ring(info.cid, info.name ?: info.num, relaySimLabel(info)))) {
+                relayRingingCalls.remove(info.cid)
+            }
+        } else if (info.state != "ringing" && relayRingingCalls.remove(info.cid)) {
+            app.relay.push(RelayPush.clear(info.cid), force = true)
+        }
         // Ownership first, so `elsewhere` is right in this very event (answer on another client → this one stops ringing).
         // Never let audio control hold up a ring: wait for the audio lock briefly, then announce the call anyway.
         if (!audio.updateOwner(300)) Log.w(TAG, "call ${info.cid}: audio lock busy, announcing without updating the owner")

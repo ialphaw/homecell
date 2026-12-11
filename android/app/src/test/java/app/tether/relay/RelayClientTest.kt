@@ -1,0 +1,287 @@
+package app.tether.relay
+
+import app.tether.link.Transport
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.OkHttpClient
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RelayClientTest {
+    @Test fun usesCappedExponentialBackoff() {
+        assertEquals(1_000L, RelayClient.backoffMs(0))
+        assertEquals(2_000L, RelayClient.backoffMs(1))
+        assertEquals(32_000L, RelayClient.backoffMs(5))
+        assertEquals(60_000L, RelayClient.backoffMs(6))
+        assertEquals(60_000L, RelayClient.backoffMs(20))
+    }
+
+    @Test fun authenticatesPhoneSocketAtRoomPath() = withFixture {
+        val listener = ServerListener()
+        val request = start(listener)
+
+        assertEquals("/v1/rooms/${"r".repeat(22)}/ws?role=phone", request.path)
+        assertEquals("Bearer phone-secret", request.getHeader("Authorization"))
+    }
+
+    @Test fun forwardsPeerBytesInBothDirections() = withFixture {
+        val listener = ServerListener()
+        start(listener)
+        assertTrue(awaitConnected())
+        listener.awaitSocket()
+        listener.sendText("""{"t":"peer","up":true}""")
+
+        val transport = awaitTransport()
+        assertTrue(transport is RelayTransport)
+        assertEquals("relay", transport.label)
+        assertEquals(1, transports.size)
+        val inbound = LinkedBlockingQueue<ByteArray>()
+        transport.start({ bytes, size -> inbound.offer(bytes.copyOf(size)) }, {})
+        listener.sendBinary(byteArrayOf(1, 2, 3))
+        assertArrayEquals(byteArrayOf(1, 2, 3), inbound.poll(5, TimeUnit.SECONDS))
+
+        transport.write(byteArrayOf(9))
+        assertArrayEquals(byteArrayOf(9), listener.binaryMessages.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test fun peerDownClosesTransportOnceAndRejectsWrites() = withFixture {
+        val listener = ServerListener()
+        start(listener)
+        listener.awaitSocket()
+        listener.sendText("""{"t":"peer","up":true}""")
+        val transport = awaitTransport()
+        val closed = AtomicInteger()
+        val closedLatch = CountDownLatch(1)
+        transport.start({ _, _ -> }, { closed.incrementAndGet(); closedLatch.countDown() })
+
+        listener.sendText("""{"t":"peer","up":false}""")
+        assertTrue(closedLatch.await(5, TimeUnit.SECONDS))
+        assertEquals(1, closed.get())
+        assertThrows(IOException::class.java) { transport.write(byteArrayOf(9)) }
+    }
+
+    @Test fun repeatedPeerUpClosesOldTransportAndRoutesOnlyToReplacement() = withFixture {
+        val listener = ServerListener()
+        start(listener)
+        listener.awaitSocket()
+        listener.sendText("""{"t":"peer","up":true}""")
+        val oldTransport = awaitTransport()
+        val oldBytes = LinkedBlockingQueue<ByteArray>()
+        val oldClosed = AtomicInteger()
+        oldTransport.start({ bytes, size -> oldBytes.offer(bytes.copyOf(size)) }, { oldClosed.incrementAndGet() })
+
+        listener.sendBinary(byteArrayOf(1))
+        assertArrayEquals(byteArrayOf(1), oldBytes.poll(5, TimeUnit.SECONDS))
+        listener.sendText("""{"t":"peer","up":true}""")
+        val newTransport = awaitTransport()
+        assertEquals(1, oldClosed.get())
+
+        val newBytes = LinkedBlockingQueue<ByteArray>()
+        newTransport.start({ bytes, size -> newBytes.offer(bytes.copyOf(size)) }, {})
+        listener.sendBinary(byteArrayOf(2, 3))
+        assertArrayEquals(byteArrayOf(2, 3), newBytes.poll(5, TimeUnit.SECONDS))
+        assertNull(oldBytes.poll(100, TimeUnit.MILLISECONDS))
+        assertEquals(2, transports.size)
+    }
+
+    @Test fun pushSealsBarkPayloadAndResolvesResultFrame() = withFixture {
+        val listener = ServerListener()
+        start(listener)
+        assertTrue(awaitConnected())
+        listener.awaitSocket()
+        store.barkDevice = "dev"
+        store.barkKey = "k".repeat(32)
+        val json = """{"title":"caller"}"""
+        val results = LinkedBlockingQueue<Pair<Boolean, Int>>()
+
+        assertTrue(client.push(json) { sent, status -> results.offer(sent to status) })
+        val frame = JSONObject(requireNotNull(listener.textMessages.poll(5, TimeUnit.SECONDS)))
+        val iv = frame.getString("iv")
+        assertEquals("push", frame.getString("t"))
+        assertEquals("dev", frame.getString("device"))
+        assertEquals(16, iv.length)
+        assertEquals(BarkCrypto.seal(json, store.barkKey!!, iv).ct, frame.getString("ct"))
+        assertFalse(frame.has("force"))
+
+        listener.sendText("""{"t":"pushed","sent":true,"status":200}""")
+        assertEquals(true to 200, results.poll(5, TimeUnit.SECONDS))
+        assertTrue(requireNotNull(store.lastPush).matches(Regex("\\d{2}:\\d{2} sent 200")))
+    }
+
+    @Test fun pushWithoutBarkConfigurationSendsNothing() = withFixture {
+        val listener = ServerListener()
+        start(listener)
+        assertTrue(awaitConnected())
+        listener.awaitSocket()
+
+        assertFalse(client.push("{}"))
+        assertNull(listener.textMessages.poll(100, TimeUnit.MILLISECONDS))
+    }
+
+    @Test fun pushWithoutRoomConfigurationSendsNothing() = withFixture {
+        val listener = ServerListener()
+        start(listener)
+        assertTrue(awaitConnected())
+        listener.awaitSocket()
+        store.barkDevice = "dev"
+        store.barkKey = "k".repeat(32)
+        store.config = null
+
+        assertFalse(client.push("{}"))
+        assertNull(listener.textMessages.poll(100, TimeUnit.MILLISECONDS))
+    }
+
+    @Test fun socketLossSchedulesOneSecondReconnect() = withFixture {
+        val first = ServerListener()
+        start(first)
+        assertTrue(awaitConnected())
+        first.awaitSocket()
+        val second = ServerListener()
+        enqueue(second)
+
+        first.socket.get()!!.close(1000, "server restart")
+        // The socket-close event must schedule the reconnect before the queued task is run.
+        val reconnectTask = scheduler.await(1_000L)
+        reconnectTask()
+        val secondRequest = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+
+        assertEquals("/v1/rooms/${"r".repeat(22)}/ws?role=phone", secondRequest.path)
+        assertEquals("Bearer phone-secret", secondRequest.getHeader("Authorization"))
+        assertTrue(awaitConnected())
+    }
+
+    @Test fun reconnectDoesNotResolveOldPushWithNewSocketResult() = withFixture {
+        val first = ServerListener()
+        start(first)
+        assertTrue(awaitConnected())
+        first.awaitSocket()
+        store.barkDevice = "dev"
+        store.barkKey = "k".repeat(32)
+        val oldResult = LinkedBlockingQueue<Pair<Boolean, Int>>()
+        assertTrue(client.push("old") { sent, status -> oldResult.offer(sent to status) })
+        assertNotNull(first.textMessages.poll(5, TimeUnit.SECONDS))
+
+        val second = ServerListener()
+        enqueue(second)
+        first.socket.get()!!.close(1000, "server restart")
+        scheduler.await(1_000L)()
+        requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        assertTrue(awaitConnected())
+        second.awaitSocket()
+
+        val newResult = LinkedBlockingQueue<Pair<Boolean, Int>>()
+        assertTrue(client.push("new") { sent, status -> newResult.offer(sent to status) })
+        assertNotNull(second.textMessages.poll(5, TimeUnit.SECONDS))
+        second.sendText("""{"t":"pushed","sent":true,"status":201}""")
+
+        assertEquals(true to 201, newResult.poll(5, TimeUnit.SECONDS))
+        assertNull(oldResult.poll(100, TimeUnit.MILLISECONDS))
+    }
+
+    private fun withFixture(block: Fixture.() -> Unit) {
+        Fixture().use { block(it) }
+    }
+
+    private class FakeStore : RelayPrefs {
+        override var config: RelayConfig? = null
+        override var barkDevice: String? = null
+        override var barkKey: String? = null
+        override var lastPush: String? = null
+        override fun clear() { config = null; barkDevice = null; barkKey = null; lastPush = null }
+    }
+
+    private class Scheduled(val delayMs: Long, val block: () -> Unit)
+
+    private class TestScheduler {
+        private val scheduled = LinkedBlockingQueue<Scheduled>()
+        fun schedule(delayMs: Long, block: () -> Unit) { scheduled.offer(Scheduled(delayMs, block)) }
+        fun await(delayMs: Long): () -> Unit {
+            val next = requireNotNull(scheduled.poll(5, TimeUnit.SECONDS)) { "no reconnect scheduled" }
+            assertEquals(delayMs, next.delayMs)
+            return next.block
+        }
+    }
+
+    private class ServerListener : WebSocketListener() {
+        val socket = java.util.concurrent.atomic.AtomicReference<WebSocket?>()
+        val opened = CountDownLatch(1)
+        val textMessages = LinkedBlockingQueue<String>()
+        val binaryMessages = LinkedBlockingQueue<ByteArray>()
+
+        override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+            socket.set(webSocket)
+            opened.countDown()
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) { textMessages.offer(text) }
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) { binaryMessages.offer(bytes.toByteArray()) }
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, reason) }
+
+        fun awaitSocket() { assertTrue(opened.await(5, TimeUnit.SECONDS)) }
+        fun sendText(text: String) { requireNotNull(socket.get()).send(text) }
+        fun sendBinary(bytes: ByteArray) { requireNotNull(socket.get()).send(ByteString.of(*bytes)) }
+    }
+
+    private inner class Fixture : AutoCloseable {
+        val server = MockWebServer()
+        val store = FakeStore()
+        val scheduler = TestScheduler()
+        val http = OkHttpClient()
+        val transports = CopyOnWriteArrayList<Transport>()
+        private val transportEvents = LinkedBlockingQueue<Transport>()
+        val stateChanges = LinkedBlockingQueue<Pair<Boolean, Boolean>>()
+        val client: RelayClient
+
+        init {
+            server.start()
+            store.config = RelayConfig(server.url("/").toString().trimEnd('/'), "r".repeat(22), "phone-secret", "client-secret")
+            client = RelayClient(store, http, { transports += it; transportEvents.offer(it) }, scheduler::schedule)
+            client.addListener { stateChanges.offer(client.connected to client.peerUp) }
+        }
+
+        fun enqueue(listener: ServerListener) {
+            server.enqueue(MockResponse().withWebSocketUpgrade(listener))
+        }
+
+        fun start(listener: ServerListener): RecordedRequest {
+            enqueue(listener)
+            client.start()
+            return requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)) { "WebSocket upgrade request missing" }
+        }
+
+        fun awaitConnected(expected: Boolean = true): Boolean {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (System.nanoTime() < deadline) {
+                val state = stateChanges.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS) ?: return false
+                if (state.first == expected) return true
+            }
+            return false
+        }
+
+        fun awaitTransport(): Transport = requireNotNull(transportEvents.poll(5, TimeUnit.SECONDS)) { "transport not created" }
+
+        override fun close() {
+            client.stop()
+            http.dispatcher.executorService.shutdownNow()
+            http.connectionPool.evictAll()
+            server.shutdown()
+        }
+    }
+}

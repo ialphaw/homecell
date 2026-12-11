@@ -3,12 +3,21 @@ package app.tether.relay
 import android.content.Context
 import android.content.SharedPreferences
 
+/** Storage seam used by the relay client without making its unit tests depend on Android preferences. */
+interface RelayPrefs {
+    var config: RelayConfig?
+    var barkDevice: String?
+    var barkKey: String?
+    var lastPush: String?
+    fun clear()
+}
+
 /** Persists relay room credentials and Bark settings in the app-private `relay` preferences. */
-class RelayStore(context: Context) {
+class RelayStore(context: Context) : RelayPrefs {
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** The saved room configuration, or null unless every required field is present. */
-    var config: RelayConfig?
+    override var config: RelayConfig?
         get() {
             val baseUrl = prefs.getString(BASE_URL, null) ?: return null
             val room = prefs.getString(ROOM, null) ?: return null
@@ -33,22 +42,22 @@ class RelayStore(context: Context) {
         }
 
     /** Bark device identifier used to route push requests, or null when unset. */
-    var barkDevice: String?
+    override var barkDevice: String?
         get() = prefs.getString(BARK_DEVICE, null)
         set(value) = setString(BARK_DEVICE, value)
 
     /** Bark AES encryption key, or null when unset. */
-    var barkKey: String?
+    override var barkKey: String?
         get() = prefs.getString(BARK_KEY, null)
         set(value) = setString(BARK_KEY, value)
 
     /** Human-readable result of the most recent push, or null when no result has been recorded. */
-    var lastPush: String?
+    override var lastPush: String?
         get() = prefs.getString(LAST_PUSH, null)
         set(value) = setString(LAST_PUSH, value)
 
     /** Removes the relay configuration and every Bark setting from this preference file. */
-    fun clear() {
+    override fun clear() {
         prefs.edit().clear().apply()
     }
 
