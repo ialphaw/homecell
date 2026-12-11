@@ -1,5 +1,6 @@
 package app.tether.ui
 
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Build
 import android.view.Gravity
@@ -29,6 +30,10 @@ class SettingsActivity : Screen() {
             end = toggle(app.prefs.getBoolean(Hub.PREF_CALL_SCREEN, true), getString(R.string.ui_call_screen)) { on ->
                 app.prefs.edit().putBoolean(Hub.PREF_CALL_SCREEN, on).apply()
             })
+
+        val relay = card()
+        row(relay, null, Tone.NEUTRAL, getString(R.string.relay_title), getString(R.string.relay_settings_subtitle),
+            end = chevron()) { startActivity(Intent(this, RelayActivity::class.java)) }
 
         // Updates from GitHub Releases (#19): only when asked, or once a day if turned on.
         val up = card()
