@@ -40,9 +40,13 @@ Routes (all JSON errors as `{"error": "<code>"}`):
 - **Text frames** (JSON, `t` field):
   - relay → both: `{"t":"peer","up":true|false}` on every change of the other side, and once right after connect.
   - client → relay: `{"t":"fg"}` every 10 s while the iPhone app is in the foreground.
-  - phone → relay: `{"t":"push","device":<bark device key>,"ct":<base64>,"iv":<16 chars>,"force":bool?}`. The relay
-    POSTs `ciphertext=<ct>&iv=<iv>` (form-encoded) to `${BARK_URL}/<device>` unless the client sent `fg` in the last
-    15 s and `force` is not true. It answers `{"t":"pushed","sent":bool,"status":<http status or 0>}`.
+  - phone → relay: `{"t":"push","id":<string?>,"device":<bark device key>,"ct":<base64>,"iv":<16 chars>,"force":bool?}`.
+    The relay POSTs `ciphertext=<ct>&iv=<iv>` (form-encoded, 10 s timeout) to `${BARK_URL}/<device>` unless the
+    client sent `fg` in the last 15 s and `force` is not true. It answers
+    `{"t":"pushed","id":<echoed if given>,"sent":bool,"status":<Bark http status or 0>,"reason":<string?>}` with
+    `reason` = `foreground` (skipped), `bad_request` (malformed push, status 0) or `network` (Bark unreachable or
+    timed out, status 0); no `reason` when Bark answered. Answers may arrive out of order; clients match by `id`.
+  - frames from a socket that is no longer open (being replaced) are ignored.
   - the literal text `ping` is answered `pong` by the runtime's auto-response (no wake-up, no billing).
 - WebSocket Hibernation API (`ctx.acceptWebSocket`, tags `phone` / `client`); `fg` time kept in the client socket's
   attachment.
