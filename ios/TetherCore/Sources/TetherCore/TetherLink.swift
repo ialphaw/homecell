@@ -3,6 +3,7 @@
 import CoreBluetooth
 import CryptoKit
 import Foundation
+import Network
 
 public enum TetherUUID {
     public static let service = CBUUID(string: "5ABF5C3C-2BF1-4B1C-9E8E-5D153F835BD5")
@@ -19,6 +20,7 @@ public protocol IdentityStore: AnyObject {
     var peerKey: Data? { get set }
     var peerName: String? { get set }
     var peripheralID: UUID? { get set }
+    var relay: RelayConfig? { get set }
 }
 
 public protocol TetherLinkDelegate: AnyObject {
@@ -28,8 +30,8 @@ public protocol TetherLinkDelegate: AnyObject {
     func link(_ link: TetherLink, didFail reason: String)
 }
 
-/// BLE central side of the Tether link: discovery, L2CAP (or GATT fallback), handshake, sealed records,
-/// keepalive and endless reconnect. All work happens on `queue`; delegate calls arrive on `queue`.
+/// Client side of the Tether link: BLE or relay transport, handshake, sealed records, keepalive and reconnect.
+/// All work happens on `queue`; delegate calls arrive on `queue`.
 public final class TetherLink: NSObject {
     public enum State: Equatable, Sendable {
         case poweredOff, unauthorized, unpaired, searching, connecting, handshaking
@@ -45,6 +47,23 @@ public final class TetherLink: NSObject {
 
     private let store: IdentityStore
     private var central: CBCentralManager!
+    private let pathMonitor = NWPathMonitor()
+    private var relaySocket: URLSessionWebSocketTask?
+    private var relaySocketGeneration: UInt64 = 0
+    private var relaySocketOpen = false
+    private var relayRetryAttempt = 0
+    private var relayRetryItem: DispatchWorkItem?
+    private var relaySendsInFlight = 0
+    private var relayAppIsActive = false
+    private var relayForegroundTimer: DispatchSourceTimer?
+    private var relayPathMonitorStarted = false
+    private var relayPathSeen = false
+    private var relayPathSatisfied = false
+    private var relayPathInterface: RelayInterface?
+
+    private enum RelayInterface {
+        case wifi, cellular, wiredEthernet, loopback, other
+    }
     private var peripheral: CBPeripheral?
     private var pairing: PairingCode?
     /// Other Tether phones nearby that rejected this iPhone: ignored for a while ([ForeignPeripherals], #88).
@@ -80,6 +99,20 @@ public final class TetherLink: NSObject {
     /// The app tells the link whether any call is up (after every call change), so it never restarts the session to
     /// try L2CAP again during a call.
     public func setCallsUp(_ up: Bool) { queue.async { self.callsUp = up } }
+    public func setForeground(_ active: Bool) {
+        queue.async {
+            self.relayAppIsActive = active
+            if active {
+                self.startRelayForegroundTimer()
+                if let socket = self.relaySocket {
+                    self.sendRelayText(RelayFrames.foregroundFrame, to: socket,
+                                       generation: self.relaySocketGeneration)
+                }
+            } else {
+                self.stopRelayForegroundTimer()
+            }
+        }
+    }
     private var audioBacklog = 0
     /// Round trip of the last keep-alive ping over the link, in ms (nil until one came back).
     public private(set) var lastRoundTripMs: Int?
@@ -99,6 +132,15 @@ public final class TetherLink: NSObject {
         if let restoreID { opts[CBCentralManagerOptionRestoreIdentifierKey] = restoreID }
         #endif
         central = CBCentralManager(delegate: self, queue: queue, options: opts)
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            self.queue.async { [weak self] in self?.relayPathDidChange(path) }
+        }
+    }
+
+    deinit {
+        pathMonitor.cancel()
+        relaySocket?.cancel(with: .goingAway, reason: nil)
     }
 
     public var isPaired: Bool { store.peerKey != nil }
@@ -108,6 +150,10 @@ public final class TetherLink: NSObject {
     public func pair(with code: PairingCode) {
         queue.async {
             self.log("pairing with \(code.deviceName)")
+            self.cancelRelaySocket()
+            self.store.relay = code.relay
+            if code.relay == nil { self.stopRelayForegroundTimer() }
+            if code.relay != nil { self.central.stopScan() }
             self.pairing = code
             self.foreign.clear()
             self.pairingRejects = 0
@@ -123,7 +169,11 @@ public final class TetherLink: NSObject {
     public func unpair() {
         queue.async {
             if self.state.isConnected { self.sendNow(MsgType.unpair, Empty()) }
+            self.store.relay = nil
+            self.relayRetryItem?.cancel(); self.relayRetryItem = nil
+            self.stopRelayForegroundTimer()
             self.queue.asyncAfter(deadline: .now() + 0.3) {
+                self.cancelRelaySocket()
                 self.store.peerKey = nil
                 self.store.peerName = nil
                 self.store.peripheralID = nil
@@ -148,7 +198,11 @@ public final class TetherLink: NSObject {
         queue.async {
             guard self.state.isConnected, let session = self.session else { return }
             // Drop-late: if the transport is backed up by more than ~100 ms of audio, skip this frame.
-            if self.outBuffer.count > 4096 || self.audioBacklog > 5 { return }
+            if self.transport == "relay" {
+                if self.relaySendsInFlight > 5 { return }
+            } else if self.outBuffer.count > 4096 || self.audioBacklog > 5 {
+                return
+            }
             guard let r = try? session.seal(channel: Proto.channelAudio, frame.encoded()) else { return }
             self.write(r.encoded())
         }
@@ -179,6 +233,11 @@ public final class TetherLink: NSObject {
     }
 
     private func startIfReady() {
+        if store.relay != nil {
+            guard isPaired else { state = .unpaired; return }
+            if relaySocket == nil { openRelaySocket() }
+            return
+        }
         let busy = settingUp || session != nil || handshake != nil || channel != nil || transport != "none"
         switch LinkStart.step(poweredOn: central.state == .poweredOn, paired: isPaired, held: Self.phase(peripheral), sessionOrSetup: busy) {
         case .notReady, .waitForConnect, .keep: return
@@ -208,19 +267,28 @@ public final class TetherLink: NSObject {
         central.scanForPeripherals(withServices: [TetherUUID.service], options: nil)
     }
 
-    /// The app came to the foreground. Without a session, start over: a pending connect iOS has not completed (for
-    /// example issued while the Android phone held its own LE link) is cancelled and issued again, with a scan, and
-    /// the back-off from earlier failures is forgotten: opening the app must link within seconds.
-    public func appBecameActive() { connectAfresh("app active without a session: connecting afresh") }
-
-    private func connectAfresh(_ why: String) {
+    /// The app came to the foreground. Relay sockets with no recent traffic are replaced; for BLE, renew a pending
+    /// connect and forget previous back-off so opening the app can relink within seconds.
+    public func appBecameActive() {
         queue.async {
-            guard self.isPaired, self.session == nil, !self.settingUp else { return }
-            self.log(why)
-            self.failures.removeAll(); self.retryItem?.cancel(); self.retryItem = nil
-            self.renewPendingConnect()
-            self.startIfReady()
+            if self.store.relay != nil {
+                if Date().timeIntervalSince(self.lastReceivedAt) > 30 {
+                    self.reconnectRelayImmediately("relay inactive for over 30 s")
+                } else if self.relaySocket == nil {
+                    self.reconnectRelayImmediately("relay socket missing on app activation")
+                }
+                return
+            }
+            self.connectAfreshOnQueue("app active without a session: connecting afresh")
         }
+    }
+
+    private func connectAfreshOnQueue(_ why: String) {
+        guard isPaired, session == nil, !settingUp else { return }
+        log(why)
+        failures.removeAll(); retryItem?.cancel(); retryItem = nil
+        renewPendingConnect()
+        startIfReady()
     }
 
     /// A connect still pending after 10 s while the app runs is renewed (the timer does not run while suspended).
@@ -291,7 +359,7 @@ public final class TetherLink: NSObject {
         keys = nil
         reader = RecordReader()
         outBuffer = Data()
-        audioBacklog = 0
+        audioBacklog = relaySocket == nil ? 0 : relaySendsInFlight * 2
         transport = "none"
         settingUp = false
     }
@@ -301,6 +369,10 @@ public final class TetherLink: NSObject {
 
     private func failAndRetry(_ reason: String) {
         delegate?.link(self, didFail: reason)
+        if store.relay != nil {
+            reconnectRelayImmediately(reason)
+            return
+        }
         // The session ended but the Bluetooth connection is still up (the Android phone closed the channel, a stalled
         // stream, a protocol error): start a new session on it. Cancelling and connecting again does not work then:
         // iOS does not complete a new connect while an LE link to the Android phone still exists, and that link
@@ -449,6 +521,12 @@ public final class TetherLink: NSObject {
                 if n <= 0 { break }
                 outBuffer.removeFirst(n)
             }
+        } else if transport == "relay", let socket = relaySocket, !outBuffer.isEmpty {
+            let bytes = outBuffer
+            outBuffer = Data()
+            relaySendsInFlight += 1
+            audioBacklog = relaySendsInFlight * 2
+            sendRelayBinary(bytes, to: socket, generation: relaySocketGeneration)
         } else if let p = peripheral, let rx = rxChar {
             let chunk = max(20, p.maximumWriteValueLength(for: .withoutResponse))
             while !outBuffer.isEmpty && p.canSendWriteWithoutResponse {
@@ -457,7 +535,7 @@ public final class TetherLink: NSObject {
                 outBuffer.removeFirst(n)
             }
         }
-        audioBacklog = outBuffer.count / 80
+        audioBacklog = transport == "relay" ? relaySendsInFlight * 2 : outBuffer.count / 80
     }
 
     private func received(_ data: Data) {
@@ -532,7 +610,7 @@ public final class TetherLink: NSObject {
                 log("paired")
             }
             if let p = peripheral { store.peripheralID = p.identifier }
-            central.stopScan()
+            if transport != "relay" { central.stopScan() }
             state = .connected(transport: transport)
             sessionSince = Date()
             restartsOnOpenConnection = 0
@@ -590,6 +668,216 @@ public final class TetherLink: NSObject {
         }
     }
 
+    private func handleRelayText(_ text: String) {
+        guard store.relay != nil else { return }
+        switch RelayFrames.parse(text) {
+        case .peer(up: true):
+            if session != nil || handshake != nil { resetSession(reason: "relay peer restarted") }
+            openTransport("relay")
+        case .peer(up: false):
+            resetSession(reason: "relay peer disconnected")
+            state = .searching
+        case .pong, .ignored:
+            break
+        }
+    }
+
+    private func openRelaySocket() {
+        guard let config = store.relay, isPaired else { return }
+        startRelayPathMonitorIfNeeded()
+        relayRetryItem?.cancel(); relayRetryItem = nil
+        guard let url = config.webSocketURL else {
+            delegate?.link(self, didFail: "invalid relay WebSocket URL")
+            state = .searching
+            scheduleRelayReconnect()
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(config.clientSecret)", forHTTPHeaderField: "Authorization")
+        let socket = URLSession.shared.webSocketTask(with: request)
+        relaySocketGeneration &+= 1
+        let generation = relaySocketGeneration
+        relaySocket = socket
+        relaySocketOpen = false
+        relaySendsInFlight = 0
+        audioBacklog = 0
+        state = .searching
+        if relayAppIsActive { startRelayForegroundTimer() }
+        socket.resume()
+        receiveRelayMessage(from: socket, generation: generation)
+        sendRelayText(RelayFrames.foregroundFrame, to: socket, generation: generation)
+    }
+
+    private func receiveRelayMessage(from socket: URLSessionWebSocketTask, generation: UInt64) {
+        socket.receive { [weak self] result in
+            guard let self else { return }
+            self.queue.async { [weak self] in
+                guard let self, self.isCurrentRelaySocket(socket, generation: generation) else { return }
+                switch result {
+                case .success(.string(let text)):
+                    self.lastReceivedAt = Date()
+                    self.relaySocketOpen = true
+                    self.relayRetryAttempt = 0
+                    self.handleRelayText(text)
+                case .success(.data(let data)):
+                    self.lastReceivedAt = Date()
+                    self.relaySocketOpen = true
+                    self.relayRetryAttempt = 0
+                    self.received(data)
+                case .failure(let error):
+                    self.relaySocketEnded(socket, generation: generation,
+                                          reason: "relay receive failed: \(error.localizedDescription)")
+                    return
+                @unknown default:
+                    self.relaySocketEnded(socket, generation: generation, reason: "unknown relay message")
+                    return
+                }
+                if self.isCurrentRelaySocket(socket, generation: generation) {
+                    self.receiveRelayMessage(from: socket, generation: generation)
+                }
+            }
+        }
+    }
+
+    private func sendRelayText(_ text: String, to socket: URLSessionWebSocketTask, generation: UInt64) {
+        socket.send(.string(text)) { [weak self] error in
+            guard let self else { return }
+            self.queue.async { [weak self] in
+                guard let self, self.isCurrentRelaySocket(socket, generation: generation) else { return }
+                if let error {
+                    self.relaySocketEnded(socket, generation: generation,
+                                          reason: "relay send failed: \(error.localizedDescription)")
+                } else {
+                    self.relaySocketOpen = true
+                    self.relayRetryAttempt = 0
+                }
+            }
+        }
+    }
+
+    private func sendRelayBinary(_ bytes: Data, to socket: URLSessionWebSocketTask, generation: UInt64) {
+        socket.send(.data(bytes)) { [weak self] error in
+            guard let self else { return }
+            self.queue.async { [weak self] in
+                guard let self, self.isCurrentRelaySocket(socket, generation: generation) else { return }
+                self.relaySendsInFlight = max(0, self.relaySendsInFlight - 1)
+                self.audioBacklog = self.relaySendsInFlight * 2
+                if let error {
+                    self.relaySocketEnded(socket, generation: generation,
+                                          reason: "relay send failed: \(error.localizedDescription)")
+                } else {
+                    self.relaySocketOpen = true
+                    self.relayRetryAttempt = 0
+                }
+            }
+        }
+    }
+
+    private func isCurrentRelaySocket(_ socket: URLSessionWebSocketTask, generation: UInt64) -> Bool {
+        relaySocket === socket && relaySocketGeneration == generation
+    }
+
+    private func cancelRelaySocket() {
+        relayRetryItem?.cancel(); relayRetryItem = nil
+        let oldSocket = relaySocket
+        relaySocket = nil
+        relaySocketGeneration &+= 1
+        relaySocketOpen = false
+        relaySendsInFlight = 0
+        audioBacklog = 0
+        oldSocket?.cancel(with: .goingAway, reason: nil)
+    }
+
+    private func relaySocketEnded(_ socket: URLSessionWebSocketTask, generation: UInt64, reason: String) {
+        guard isCurrentRelaySocket(socket, generation: generation) else { return }
+        relaySocket = nil
+        relaySocketGeneration &+= 1
+        relaySocketOpen = false
+        relaySendsInFlight = 0
+        audioBacklog = 0
+        socket.cancel(with: .goingAway, reason: nil)
+        resetSession(reason: reason)
+        delegate?.link(self, didFail: reason)
+        state = isPaired ? .searching : .unpaired
+        scheduleRelayReconnect()
+    }
+
+    private func scheduleRelayReconnect() {
+        guard store.relay != nil, isPaired else { return }
+        let delay = RelayFrames.backoffSeconds(forAttempt: relayRetryAttempt)
+        relayRetryAttempt += 1
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.relayRetryItem = nil
+            guard self.store.relay != nil, self.isPaired, self.relaySocket == nil else { return }
+            self.openRelaySocket()
+        }
+        relayRetryItem?.cancel()
+        relayRetryItem = item
+        queue.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    private func reconnectRelayImmediately(_ reason: String) {
+        relayRetryItem?.cancel(); relayRetryItem = nil
+        relayRetryAttempt = 0
+        resetSession(reason: reason)
+        cancelRelaySocket()
+        state = isPaired ? .searching : .unpaired
+        if store.relay != nil, isPaired { openRelaySocket() }
+    }
+
+    private func startRelayForegroundTimer() {
+        stopRelayForegroundTimer()
+        guard relayAppIsActive, store.relay != nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 10, repeating: 10)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.relayAppIsActive, self.store.relay != nil,
+                  let socket = self.relaySocket else { return }
+            self.sendRelayText(RelayFrames.foregroundFrame, to: socket,
+                               generation: self.relaySocketGeneration)
+        }
+        timer.resume()
+        relayForegroundTimer = timer
+    }
+
+    private func stopRelayForegroundTimer() {
+        relayForegroundTimer?.cancel()
+        relayForegroundTimer = nil
+    }
+
+    private func startRelayPathMonitorIfNeeded() {
+        guard !relayPathMonitorStarted else { return }
+        relayPathMonitorStarted = true
+        pathMonitor.start(queue: queue)
+    }
+
+    private func relayPathDidChange(_ path: NWPath) {
+        let interface: RelayInterface
+        if path.usesInterfaceType(.wifi) { interface = .wifi }
+        else if path.usesInterfaceType(.cellular) { interface = .cellular }
+        else if path.usesInterfaceType(.wiredEthernet) { interface = .wiredEthernet }
+        else if path.usesInterfaceType(.loopback) { interface = .loopback }
+        else { interface = .other }
+
+        let satisfied = path.status == .satisfied
+        let hadUpdate = relayPathSeen
+        let interfaceChanged = hadUpdate && relayPathInterface != interface
+        let becameSatisfied = hadUpdate && !relayPathSatisfied && satisfied
+        relayPathSeen = true
+        relayPathSatisfied = satisfied
+        relayPathInterface = interface
+        guard store.relay != nil, satisfied, isPaired else { return }
+
+        if relaySocket == nil {
+            relayRetryItem?.cancel(); relayRetryItem = nil
+            openRelaySocket()
+        } else if hadUpdate && (interfaceChanged || becameSatisfied || !relaySocketOpen) {
+            reconnectRelayImmediately("relay network path changed")
+        }
+    }
+
     private func startKeepalive() {
         keepalive?.cancel()
         let t = DispatchSource.makeTimerSource(queue: queue)
@@ -608,6 +896,10 @@ public final class TetherLink: NSObject {
 
 extension TetherLink: CBCentralManagerDelegate {
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        if store.relay != nil {
+            startIfReady()
+            return
+        }
         switch central.state {
         case .poweredOn: startIfReady()
         case .unauthorized: state = .unauthorized
@@ -618,6 +910,7 @@ extension TetherLink: CBCentralManagerDelegate {
     }
 
     public func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        guard store.relay == nil else { return }
         if let ps = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral], let p = ps.first {
             log("restored peripheral \(p.identifier) state \(p.state.rawValue)")
             peripheral = p
@@ -628,7 +921,7 @@ extension TetherLink: CBCentralManagerDelegate {
 
     public func centralManager(_ central: CBCentralManager, didDiscover p: CBPeripheral,
                                advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard isPaired else { return }
+        guard store.relay == nil, isPaired else { return }
         if foreign.ignores(p.identifier, now: Date()) { return }
         if let cur = peripheral {
             if cur.state == .connected || cur.identifier == p.identifier && cur.state == .connecting { return }
@@ -641,6 +934,10 @@ extension TetherLink: CBCentralManagerDelegate {
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
+        if store.relay != nil {
+            central.cancelPeripheralConnection(p)
+            return
+        }
         connectWatchdog?.cancel(); connectWatchdog = nil
         connectedThisAttempt = true
         l2capOpenFailed = false; upgradeTries = 0
@@ -665,6 +962,7 @@ extension TetherLink: CBCentralManagerDelegate {
     }
 
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        if store.relay != nil { return }
         // The disconnect we caused ourselves (failAndRetry already reconnected): not a second failure.
         if cancelledByUs == p.identifier { cancelledByUs = nil; log("disconnected (by us)"); return }
         // A connect that never connected and ends without an error was cancelled by us (opening the app, the connect

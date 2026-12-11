@@ -1,7 +1,7 @@
 import Foundation
 
 /// Relay connection information encoded in the optional `r` pairing-link parameter.
-public struct RelayConfig: Equatable, Sendable, Codable {
+public struct RelayConfig: Equatable, Sendable, Codable, CustomStringConvertible, CustomDebugStringConvertible {
     public var baseURL: String
     public var room: String
     public var clientSecret: String
@@ -11,6 +11,12 @@ public struct RelayConfig: Equatable, Sendable, Codable {
         self.room = room
         self.clientSecret = clientSecret
     }
+
+    public var description: String {
+        "RelayConfig(baseURL: \(baseURL), room: \(room), clientSecret: <redacted>)"
+    }
+
+    public var debugDescription: String { description }
 
     /// The relay's client WebSocket endpoint, or nil if `baseURL` has no usable HTTP(S) host.
     public var webSocketURL: URL? {

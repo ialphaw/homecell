@@ -61,4 +61,17 @@ final class RelayConfigTests: XCTestCase {
                                                  room: room,
                                                  clientSecret: clientSecret))
     }
+
+    func testRelayConfigDescriptionsRedactClientSecret() {
+        let config = RelayConfig(baseURL: "https://bridge.ialphaw.online", room: room, clientSecret: clientSecret)
+        let description = String(describing: config)
+        let debugDescription = String(reflecting: config)
+
+        for text in [description, debugDescription] {
+            XCTAssertTrue(text.contains("https://bridge.ialphaw.online"))
+            XCTAssertTrue(text.contains(room))
+            XCTAssertTrue(text.contains("<redacted>"))
+            XCTAssertFalse(text.contains(clientSecret))
+        }
+    }
 }

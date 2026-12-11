@@ -18,6 +18,14 @@ final class FileStore: IdentityStore {
     var peerKey: Data? { get { dict["peer"].flatMap { Data(hex: $0) } } set { dict["peer"] = newValue?.hex; save() } }
     var peerName: String? { get { dict["name"] } set { dict["name"] = newValue; save() } }
     var peripheralID: UUID? { get { dict["pid"].flatMap(UUID.init) } set { dict["pid"] = newValue?.uuidString; save() } }
+    var relay: RelayConfig? {
+        get { dict["relay"].flatMap { try? JSONDecoder().decode(RelayConfig.self, from: Data($0.utf8)) } }
+        set {
+            dict["relay"] = newValue.flatMap { try? JSONEncoder().encode($0) }
+                .flatMap { String(data: $0, encoding: .utf8) }
+            save()
+        }
+    }
 }
 
 final class Runner: TetherLinkDelegate {

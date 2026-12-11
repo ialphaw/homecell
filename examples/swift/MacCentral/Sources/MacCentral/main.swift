@@ -57,6 +57,14 @@ final class FileStore: IdentityStore {
         get { values["pid"].flatMap(UUID.init(uuidString:)) }
         set { values["pid"] = newValue?.uuidString; save() }
     }
+    var relay: RelayConfig? {
+        get { values["relay"].flatMap { try? JSONDecoder().decode(RelayConfig.self, from: Data($0.utf8)) } }
+        set {
+            values["relay"] = newValue.flatMap { try? JSONEncoder().encode($0) }
+                .flatMap { String(data: $0, encoding: .utf8) }
+            save()
+        }
+    }
 }
 
 // MARK: - Link delegate

@@ -136,7 +136,15 @@ final class AppModel {
     var syncing = false
     var openThread: Int64?
     /// Scene is in the foreground (an open thread in a backgrounded app must still notify).
-    var appActive = true { didSet { if appActive != oldValue { AppEvents.shared.add(appActive ? "app active" : "app inactive") }; if appActive && !oldValue { link.appBecameActive() } } }
+    var appActive = true {
+        didSet {
+            if appActive != oldValue {
+                AppEvents.shared.add(appActive ? "app active" : "app inactive")
+                link.setForeground(appActive)
+            }
+            if appActive && !oldValue { link.appBecameActive() }
+        }
+    }
     #if DEBUG
     /// Calls the -TetherAutoHangup debug option already scheduled to end.
     @PerceptionIgnored var autoHangupArmed = Set<String>()
@@ -161,6 +169,7 @@ final class AppModel {
         link = TetherLink(store: identity, restoreID: "app.tether.central")
         extensionPort = LinkExtensionPort(link: link)
         link.delegate = LinkBridge.shared
+        link.setForeground(appActive)
         link.log = { msg in NSLog("[link] %@", msg); LinkJournal.shared.add(msg) }
         rebuildIndex()
         registerExtensions()
