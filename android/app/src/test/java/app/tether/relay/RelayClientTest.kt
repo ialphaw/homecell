@@ -20,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -116,13 +117,117 @@ class RelayClientTest {
         val iv = frame.getString("iv")
         assertEquals("push", frame.getString("t"))
         assertEquals("dev", frame.getString("device"))
+        val id = frame.getString("id")
+        assertTrue(id.matches(Regex("^[A-Za-z0-9_-]{1,32}$")))
         assertEquals(16, iv.length)
         assertEquals(BarkCrypto.seal(json, store.barkKey!!, iv).ct, frame.getString("ct"))
         assertFalse(frame.has("force"))
 
-        listener.sendText("""{"t":"pushed","sent":true,"status":200}""")
+        listener.sendText("""{"t":"pushed","id":"$id","sent":true,"status":200}""")
         assertEquals(true to 200, results.poll(5, TimeUnit.SECONDS))
         assertTrue(requireNotNull(store.lastPush).matches(Regex("\\d{2}:\\d{2} sent 200")))
+    }
+
+    @Test fun pushResultsMatchIdsAndReasonSpecificStatus() = withFixture {
+        val listener = ServerListener()
+        start(listener)
+        assertTrue(awaitConnected())
+        listener.awaitSocket()
+        store.barkDevice = "dev"
+        store.barkKey = "k".repeat(32)
+        val firstResult = LinkedBlockingQueue<Pair<Boolean, Int>>()
+        val secondResult = LinkedBlockingQueue<Pair<Boolean, Int>>()
+
+        assertTrue(client.push("first") { sent, status -> firstResult.offer(sent to status) })
+        assertTrue(client.push("second") { sent, status -> secondResult.offer(sent to status) })
+        val firstFrame = JSONObject(requireNotNull(listener.textMessages.poll(5, TimeUnit.SECONDS)))
+        val secondFrame = JSONObject(requireNotNull(listener.textMessages.poll(5, TimeUnit.SECONDS)))
+        val firstId = firstFrame.getString("id")
+        val secondId = secondFrame.getString("id")
+        assertNotEquals(firstId, secondId)
+
+        listener.sendText("""{"t":"pushed","id":"$secondId","sent":false,"status":0,"reason":"foreground"}""")
+        assertEquals(false to 0, secondResult.poll(5, TimeUnit.SECONDS))
+        assertTrue(requireNotNull(store.lastPush).matches(Regex("\\d{2}:\\d{2} skipped \\(iPhone open\\)")))
+
+        listener.sendText("""{"t":"pushed","id":"$firstId","sent":false,"status":0,"reason":"network"}""")
+        assertEquals(false to 0, firstResult.poll(5, TimeUnit.SECONDS))
+        assertTrue(requireNotNull(store.lastPush).matches(Regex("\\d{2}:\\d{2} failed \\(Bark unreachable\\)")))
+    }
+
+    @Test fun localTransportCloseClosesSocketAndReconnectsImmediately() = withFixture {
+        val first = ServerListener()
+        start(first)
+        first.awaitSocket()
+        listenerPeerUp(first)
+        val transport = awaitTransport()
+        val closed = CountDownLatch(1)
+        transport.start({ _, _ -> }, { closed.countDown() })
+        val second = ServerListener()
+        enqueue(second)
+
+        transport.close()
+
+        assertTrue(closed.await(5, TimeUnit.SECONDS))
+        assertEquals(1000, first.closingCodes.poll(5, TimeUnit.SECONDS))
+        val reconnectTask = scheduler.await(0L)
+        reconnectTask()
+        requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        assertTrue(awaitConnected())
+    }
+
+    @Test fun lateLocalCloseFromReplacedTransportCannotCloseItsReplacement() = withFixture {
+        val listener = ServerListener()
+        start(listener)
+        listener.awaitSocket()
+        listenerPeerUp(listener)
+        val oldTransport = awaitTransport()
+        val oldCloseEntered = CountDownLatch(1)
+        val releaseOldClose = CountDownLatch(1)
+        oldTransport.start({ _, _ -> }, {
+            oldCloseEntered.countDown()
+            releaseOldClose.await(5, TimeUnit.SECONDS)
+        })
+        val closeThread = Thread { oldTransport.close() }.apply { start() }
+        assertTrue(oldCloseEntered.await(5, TimeUnit.SECONDS))
+
+        listener.sendText("""{"t":"peer","up":true}""")
+        val replacement = awaitTransport()
+        releaseOldClose.countDown()
+        closeThread.join(5_000)
+        assertFalse(closeThread.isAlive)
+        assertTrue(client.connected)
+        assertTrue(client.peerUp)
+        assertFalse(scheduler.hasScheduled(100))
+
+        val received = LinkedBlockingQueue<ByteArray>()
+        replacement.start({ bytes, size -> received.offer(bytes.copyOf(size)) }, {})
+        listener.sendBinary(byteArrayOf(7))
+        assertArrayEquals(byteArrayOf(7), received.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test fun stopPreventsLateSocketEndFromSchedulingReconnect() = withFixture {
+        val listener = ServerListener().apply { autoClose = false }
+        start(listener)
+        assertTrue(awaitConnected())
+        listener.awaitSocket()
+
+        client.stop()
+        assertEquals(1000, listener.closingCodes.poll(5, TimeUnit.SECONDS))
+        listener.socket.get()!!.close(1000, "server end")
+        assertTrue(listener.closed.await(5, TimeUnit.SECONDS))
+
+        assertFalse(scheduler.hasScheduled(100))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun lazyPushDoesNotBuildPayloadWithoutConnectedSocket() = withFixture {
+        store.barkDevice = "dev"
+        store.barkKey = "k".repeat(32)
+        var built = false
+
+        assertFalse(client.pushLazy({ built = true; "{}" }))
+        assertFalse(built)
     }
 
     @Test fun pushWithoutBarkConfigurationSendsNothing() = withFixture {
@@ -188,8 +293,8 @@ class RelayClientTest {
 
         val newResult = LinkedBlockingQueue<Pair<Boolean, Int>>()
         assertTrue(client.push("new") { sent, status -> newResult.offer(sent to status) })
-        assertNotNull(second.textMessages.poll(5, TimeUnit.SECONDS))
-        second.sendText("""{"t":"pushed","sent":true,"status":201}""")
+        val newFrame = JSONObject(requireNotNull(second.textMessages.poll(5, TimeUnit.SECONDS)))
+        second.sendText("""{"t":"pushed","id":"${newFrame.getString("id")}","sent":true,"status":201}""")
 
         assertEquals(true to 201, newResult.poll(5, TimeUnit.SECONDS))
         assertNull(oldResult.poll(100, TimeUnit.MILLISECONDS))
@@ -217,6 +322,7 @@ class RelayClientTest {
             assertEquals(delayMs, next.delayMs)
             return next.block
         }
+        fun hasScheduled(timeoutMs: Long): Boolean = scheduled.poll(timeoutMs, TimeUnit.MILLISECONDS) != null
     }
 
     private class ServerListener : WebSocketListener() {
@@ -224,6 +330,9 @@ class RelayClientTest {
         val opened = CountDownLatch(1)
         val textMessages = LinkedBlockingQueue<String>()
         val binaryMessages = LinkedBlockingQueue<ByteArray>()
+        val closingCodes = LinkedBlockingQueue<Int>()
+        val closed = CountDownLatch(1)
+        @Volatile var autoClose = true
 
         override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
             socket.set(webSocket)
@@ -232,7 +341,11 @@ class RelayClientTest {
 
         override fun onMessage(webSocket: WebSocket, text: String) { textMessages.offer(text) }
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) { binaryMessages.offer(bytes.toByteArray()) }
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, reason) }
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            closingCodes.offer(code)
+            if (autoClose) webSocket.close(code, reason)
+        }
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { closed.countDown() }
 
         fun awaitSocket() { assertTrue(opened.await(5, TimeUnit.SECONDS)) }
         fun sendText(text: String) { requireNotNull(socket.get()).send(text) }
@@ -276,6 +389,9 @@ class RelayClientTest {
         }
 
         fun awaitTransport(): Transport = requireNotNull(transportEvents.poll(5, TimeUnit.SECONDS)) { "transport not created" }
+        fun listenerPeerUp(listener: ServerListener) {
+            listener.sendText("""{"t":"peer","up":true}""")
+        }
 
         override fun close() {
             client.stop()

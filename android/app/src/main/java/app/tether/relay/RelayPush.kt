@@ -50,8 +50,9 @@ object RelayPush {
     }
 
     /** Creates a relay push frame, setting `force` only when explicitly requested. */
-    fun frame(device: String, sealed: BarkCrypto.Sealed, force: Boolean): String = JSONObject()
+    fun frame(id: String, device: String, sealed: BarkCrypto.Sealed, force: Boolean): String = JSONObject()
         .put("t", "push")
+        .put("id", id)
         .put("device", device)
         .put("ct", sealed.ct)
         .put("iv", sealed.iv)

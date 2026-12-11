@@ -55,13 +55,14 @@ class RelayPushTest {
     @Test fun addsForceOnlyWhenRequestedInPushFrame() {
         val sealed = BarkCrypto.Sealed("Y3Q=", "abcdefghijklmnop")
 
-        val ordinary = JSONObject(RelayPush.frame("dev", sealed, false))
+        val ordinary = JSONObject(RelayPush.frame("frame-1", "dev", sealed, false))
         assertFalse(ordinary.has("force"))
         assertEquals("push", ordinary.getString("t"))
+        assertEquals("frame-1", ordinary.getString("id"))
         assertEquals("dev", ordinary.getString("device"))
         assertEquals("Y3Q=", ordinary.getString("ct"))
         assertEquals("abcdefghijklmnop", ordinary.getString("iv"))
 
-        assertTrue(JSONObject(RelayPush.frame("dev", sealed, true)).getBoolean("force"))
+        assertTrue(JSONObject(RelayPush.frame("frame-2", "dev", sealed, true)).getBoolean("force"))
     }
 }

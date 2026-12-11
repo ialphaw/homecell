@@ -117,6 +117,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     private val radioPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val endedSent = ConcurrentHashMap<String, Long>()
     private val relayRingingCalls = ConcurrentHashMap.newKeySet<String>()
+    private val relayPushes = Executors.newSingleThreadExecutor { r -> Thread(r, "relay-push") }
     private val unreadPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var lastUnread = ""
     /** Slow helper work (network switches up to ~50 s, self-test up to 40 s) runs here, not on the hub thread
@@ -951,14 +952,8 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     }
 
     private fun onCall(info: CallInfo) {
-        if (info.dir == "in" && info.state == "ringing" && !CallRegistry.isTestCall(app, info.cid)) {
-            if (relayRingingCalls.add(info.cid) &&
-                !app.relay.push(RelayPush.ring(info.cid, info.name ?: info.num, relaySimLabel(info)))) {
-                relayRingingCalls.remove(info.cid)
-            }
-        } else if (info.state != "ringing" && relayRingingCalls.remove(info.cid)) {
-            app.relay.push(RelayPush.clear(info.cid), force = true)
-        }
+        val relayRing = info.dir == "in" && info.state == "ringing" &&
+            app.relay.canPush && !CallRegistry.isTestCall(app, info.cid)
         // Ownership first, so `elsewhere` is right in this very event (answer on another client → this one stops ringing).
         // Never let audio control hold up a ring: wait for the audio lock briefly, then announce the call anyway.
         if (!audio.updateOwner(300)) Log.w(TAG, "call ${info.cid}: audio lock busy, announcing without updating the owner")
@@ -971,6 +966,20 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             c.sendUrgent(Message(T.CALL_STATE, callJson(info, c)), pauseBulkAfter = info.state != "ended")
             // Every call change wakes a suspended iPhone app (answered on the Android phone or elsewhere: stop ringing now).
             wake(c)
+        }
+        if (relayRing || info.state != "ringing") {
+            relayPushes.execute {
+                if (relayRing) {
+                    if (relayRingingCalls.add(info.cid) &&
+                        !app.relay.pushLazy(json = {
+                            RelayPush.ring(info.cid, info.name ?: info.num, relaySimLabel(info))
+                        })) {
+                        relayRingingCalls.remove(info.cid)
+                    }
+                } else if (relayRingingCalls.remove(info.cid)) {
+                    app.relay.push(RelayPush.clear(info.cid), force = true)
+                }
+            }
         }
         // Fast link from the first ring / dial, not from audio start: the switch to a 15 ms interval takes ~1.7 s, and
         // starting the call on the idle interval (45 ms, latency 5) made its first seconds bursty (gaps up to 77 ms

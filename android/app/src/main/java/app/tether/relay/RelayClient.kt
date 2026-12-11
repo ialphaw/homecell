@@ -2,10 +2,11 @@ package app.tether.relay
 
 import app.tether.link.Transport
 import java.text.SimpleDateFormat
-import java.util.ArrayDeque
 import java.util.Date
+import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -21,8 +22,6 @@ class RelayClient(
     private val onTransport: (Transport) -> Unit,
     private val schedule: (delayMs: Long, block: () -> Unit) -> Unit,
 ) {
-    private data class PendingPush(val onResult: ((sent: Boolean, status: Int) -> Unit)?)
-
     @Volatile var connected: Boolean = false
         private set
     @Volatile var peerUp: Boolean = false
@@ -30,7 +29,8 @@ class RelayClient(
 
     private val lock = Any()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
-    private val pendingPushes = ArrayDeque<PendingPush>()
+    private val pendingPushes = LinkedHashMap<String, ((sent: Boolean, status: Int) -> Unit)?>()
+    private val pushIds = AtomicLong()
     private var running = false
     private var lifecycle = 0L
     private var connecting = false
@@ -76,6 +76,19 @@ class RelayClient(
         json: String,
         force: Boolean = false,
         onResult: ((sent: Boolean, status: Int) -> Unit)? = null,
+    ): Boolean = pushWhenReady({ json }, force, onResult)
+
+    /** Builds an expensive push payload only after the room socket and Bark config are available. */
+    internal fun pushLazy(
+        json: () -> String,
+        force: Boolean = false,
+        onResult: ((sent: Boolean, status: Int) -> Unit)? = null,
+    ): Boolean = pushWhenReady(json, force, onResult)
+
+    private fun pushWhenReady(
+        buildJson: () -> String,
+        force: Boolean,
+        onResult: ((sent: Boolean, status: Int) -> Unit)?,
     ): Boolean {
         val active = synchronized(lock) {
             if (!running || !connected) return false
@@ -85,17 +98,21 @@ class RelayClient(
         if (store.config == null) return false
         val device = store.barkDevice ?: return false
         val key = store.barkKey ?: return false
-        val iv = BarkCrypto.randomIv()
-        val sealed = BarkCrypto.seal(json, key, iv)
-        val frame = RelayPush.frame(device, sealed, force)
+        val json = buildJson()
+        val id = pushIds.incrementAndGet().toString()
+        val sealed = BarkCrypto.seal(json, key)
+        val frame = RelayPush.frame(id, device, sealed, force)
         return synchronized(lock) {
             if (!isCurrent(active.first, active.second) || !connected) return@synchronized false
-            pendingPushes.addLast(PendingPush(onResult))
+            pendingPushes[id] = onResult
             val sent = active.first.send(frame)
-            if (!sent) pendingPushes.removeLast()
+            if (!sent) pendingPushes.remove(id)
             sent
         }
     }
+
+    val hasBarkConfig: Boolean get() = store.barkDevice != null && store.barkKey != null
+    val canPush: Boolean get() = connected && store.config != null && hasBarkConfig
 
     /** Registers for connection, peer and last-push state changes. */
     fun addListener(l: () -> Unit) { listeners.add(l) }
@@ -158,10 +175,11 @@ class RelayClient(
         }
         old?.peerGone()
 
-        val replacement = RelayTransport(
+        lateinit var replacement: RelayTransport
+        replacement = RelayTransport(
             room = room,
             sendBytes = { bytes -> sendBinary(webSocket, run, bytes) },
-            onLocalClose = { closeForReconnect(webSocket, run) },
+            onLocalClose = { closeForReconnect(webSocket, run, replacement) },
         )
         val changed = synchronized(lock) {
             if (!isCurrent(webSocket, run)) null else {
@@ -205,14 +223,18 @@ class RelayClient(
     private fun handlePushed(webSocket: WebSocket, run: Long, frame: JSONObject) {
         val result = synchronized(lock) {
             if (!isCurrent(webSocket, run)) return
-            pendingPushes.pollFirst()?.onResult
+            val id = frame.opt("id") as? String ?: return
+            if (!PUSH_ID_PATTERN.matches(id) || !pendingPushes.containsKey(id)) return
+            pendingPushes.remove(id)
         }
         val sent = frame.optBoolean("sent")
         val status = frame.optInt("status")
+        val reason = frame.optString("reason", "")
         val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         store.lastPush = when {
             sent -> "$time sent $status"
-            status == 0 -> "$time skipped (iPhone open)"
+            reason == "foreground" -> "$time skipped (iPhone open)"
+            reason == "network" -> "$time failed (Bark unreachable)"
             else -> "$time failed $status"
         }
         notifyListeners()
@@ -242,9 +264,9 @@ class RelayClient(
         retryDelay?.let { scheduleReconnect(it, run) }
     }
 
-    private fun closeForReconnect(webSocket: WebSocket, run: Long) {
+    private fun closeForReconnect(webSocket: WebSocket, run: Long, closing: RelayTransport) {
         val changed = synchronized(lock) {
-            if (!isCurrent(webSocket, run)) return
+            if (!isCurrent(webSocket, run) || transport !== closing) return
             socket = null
             pendingPushes.clear()
             transport = null
@@ -271,6 +293,8 @@ class RelayClient(
     private fun notifyListeners() { listeners.forEach { it() } }
 
     companion object {
+        private val PUSH_ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,32}$")
+
         /** Exponential reconnect delay: 1, 2, 4 … seconds, capped at 60 seconds. */
         fun backoffMs(attempt: Int): Long = minOf(1_000L * (1L shl attempt.coerceIn(0, 6)), 60_000L)
     }
