@@ -1,0 +1,167 @@
+// Tether relay: pairs one Android phone (role "phone") with one client (role "client") per room and forwards
+// Tether's end-to-end encrypted byte stream between them. It never sees plaintext.
+// Design: docs/superpowers/specs/2026-12-11-relay-transport-design.md
+import { DurableObject } from "cloudflare:workers";
+
+export interface Env {
+  ROOMS: DurableObjectNamespace<Room>;
+  ENROLL_TOKEN: string;
+  BARK_URL?: string;
+}
+
+type Role = "phone" | "client";
+interface RoomRecord { phoneHash: string; clientHash: string; created: number }
+interface Attachment { role: Role; fg: number }
+
+const ROOM_RE = /^[A-Za-z0-9_-]{22}$/;
+const HASH_RE = /^[0-9a-f]{64}$/;
+const DEVICE_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const IV_RE = /^[A-Za-z0-9]{16}$/;
+const WS_PATH = /^\/v1\/rooms\/([A-Za-z0-9_-]{22})\/ws$/;
+/** A client that said it is in the foreground within this window gets no push (it rings in the app). */
+export const FOREGROUND_MS = 15_000;
+const MAX_CT = 8192;
+
+export async function sha256hex(s: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Constant-time comparison of two strings of any length. */
+function sameText(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
+function bearer(req: Request): string | null {
+  const h = req.headers.get("Authorization");
+  return h?.startsWith("Bearer ") ? h.slice(7) : null;
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+function other(role: Role): Role { return role === "phone" ? "client" : "phone"; }
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname === "/v1/rooms") {
+      if (req.method !== "POST") return json(405, { error: "method" });
+      const token = bearer(req);
+      if (!token || !env.ENROLL_TOKEN || !sameText(token, env.ENROLL_TOKEN)) return json(401, { error: "unauthorized" });
+      let body: { room?: unknown; phoneHash?: unknown; clientHash?: unknown };
+      try { body = await req.json(); } catch { return json(400, { error: "bad_json" }); }
+      const { room, phoneHash, clientHash } = body;
+      if (typeof room !== "string" || !ROOM_RE.test(room) || typeof phoneHash !== "string" || !HASH_RE.test(phoneHash) ||
+          typeof clientHash !== "string" || !HASH_RE.test(clientHash)) return json(400, { error: "bad_shape" });
+      const status = await env.ROOMS.get(env.ROOMS.idFromName(room)).create(phoneHash, clientHash);
+      return json(status, status === 201 ? { room } : { error: "exists" });
+    }
+    const m = url.pathname.match(WS_PATH);
+    if (m) {
+      if (req.method !== "GET" || req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "upgrade_required" });
+      const role = url.searchParams.get("role");
+      if (role !== "phone" && role !== "client") return json(400, { error: "bad_role" });
+      if (!bearer(req)) return json(401, { error: "unauthorized" });
+      return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
+    }
+    return json(404, { error: "not_found" });
+  },
+} satisfies ExportedHandler<Env>;
+
+export class Room extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Keep-alive pings are answered without waking (or billing) the object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  async create(phoneHash: string, clientHash: string): Promise<number> {
+    if (await this.ctx.storage.get<RoomRecord>("room")) return 409;
+    await this.ctx.storage.put<RoomRecord>("room", { phoneHash, clientHash, created: Date.now() });
+    return 201;
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    const rec = await this.ctx.storage.get<RoomRecord>("room");
+    if (!rec) return json(404, { error: "no_room" });
+    const role = new URL(req.url).searchParams.get("role") as Role;
+    const hash = await sha256hex(bearer(req) ?? "");
+    if (!sameText(hash, role === "phone" ? rec.phoneHash : rec.clientHash)) return json(401, { error: "unauthorized" });
+
+    for (const old of this.open(role)) old.close(4000, "replaced");
+    const pair = new WebSocketPair();
+    const ws = pair[1];
+    this.ctx.acceptWebSocket(ws, [role]);
+    ws.serializeAttachment({ role, fg: 0 } satisfies Attachment);
+    const peer = this.open(other(role))[0];
+    send(ws, { t: "peer", up: !!peer });
+    if (peer) send(peer, { t: "peer", up: true });
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  /** Sockets of a role that are still open and not being replaced. */
+  private open(role: Role, except?: WebSocket): WebSocket[] {
+    return this.ctx.getWebSockets(role).filter((s) => s !== except && s.readyState === WebSocket.READY_STATE_OPEN);
+  }
+
+  async webSocketMessage(ws: WebSocket, msg: string | ArrayBuffer): Promise<void> {
+    const att = ws.deserializeAttachment() as Attachment;
+    if (typeof msg !== "string") {
+      this.open(other(att.role))[0]?.send(msg);
+      return;
+    }
+    let m: Record<string, unknown>;
+    try { m = JSON.parse(msg); } catch { return; }
+    if (att.role === "client" && m.t === "fg") {
+      ws.serializeAttachment({ ...att, fg: Date.now() } satisfies Attachment);
+    } else if (att.role === "phone" && m.t === "push") {
+      send(ws, { t: "pushed", ...(await this.push(m)) });
+    }
+  }
+
+  private async push(m: Record<string, unknown>): Promise<{ sent: boolean; status: number }> {
+    const { device, ct, iv, force } = m;
+    if (typeof device !== "string" || !DEVICE_RE.test(device) || typeof ct !== "string" || ct.length === 0 ||
+        ct.length > MAX_CT || typeof iv !== "string" || !IV_RE.test(iv)) return { sent: false, status: 400 };
+    const client = this.open("client")[0];
+    const fg = client ? (client.deserializeAttachment() as Attachment).fg : 0;
+    if (force !== true && Date.now() - fg < FOREGROUND_MS) return { sent: false, status: 0 };
+    const base = (this.env.BARK_URL || "https://api.day.app").replace(/\/+$/, "");
+    try {
+      const r = await fetch(`${base}/${device}`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ ciphertext: ct, iv }).toString(),
+      });
+      return { sent: r.ok, status: r.status };
+    } catch {
+      return { sent: false, status: 0 };
+    }
+  }
+
+  async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+    this.gone(ws);
+    try { ws.close(code === 1005 || code === 1006 ? 1000 : code, "bye"); } catch { /* already closed */ }
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    this.gone(ws);
+  }
+
+  /** A socket ended: tell the other side, unless a newer socket already took this role. */
+  private gone(ws: WebSocket): void {
+    const { role } = ws.deserializeAttachment() as Attachment;
+    if (this.open(role, ws).length > 0) return;
+    const peer = this.open(other(role))[0];
+    if (peer) send(peer, { t: "peer", up: false });
+  }
+}
+
+function send(ws: WebSocket, m: unknown): void {
+  try { ws.send(JSON.stringify(m)); } catch { /* closing */ }
+}
