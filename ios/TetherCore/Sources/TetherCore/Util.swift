@@ -1,7 +1,7 @@
 import Foundation
 
 /// Pairing code: `tether1:<S_P>.<token>.<name>` (base64url, no padding), shown as a QR code since 1.2 in its link form
-/// `tether://pair?c=<S_P>.<token>.<name>`, which the iPhone's Camera app offers to open in the app. Both forms parse.
+/// `tether://pair?c=<S_P>.<token>.<name>`, with an optional `r` relay config parameter. Both forms parse.
 public struct PairingCode: Equatable, Sendable {
     public static let prefix = "tether1:"
     /// The link form's start (the QR code since 1.2).
@@ -9,11 +9,13 @@ public struct PairingCode: Equatable, Sendable {
     public var peripheralKey: Data
     public var token: Data
     public var deviceName: String
+    public var relay: RelayConfig?
 
     public init(peripheralKey: Data, token: Data, deviceName: String) {
         self.peripheralKey = peripheralKey
         self.token = token
         self.deviceName = deviceName
+        self.relay = nil
     }
 
     public var string: String {
@@ -36,11 +38,22 @@ public struct PairingCode: Equatable, Sendable {
         let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
         if isPairLink(trimmed) {
             guard let q = trimmed.split(separator: "?", maxSplits: 1).last else { return nil }
+            var code: PairingCode?
+            var relayParam: String?
             for item in q.split(separator: "&") {
                 let kv = item.split(separator: "=", maxSplits: 1)
-                if kv.count == 2, kv[0] == "c" { return parseBody(String(kv[1]).removingPercentEncoding ?? String(kv[1])) }
+                guard kv.count == 2 else { continue }
+                if kv[0] == "c", code == nil {
+                    let body = String(kv[1]).removingPercentEncoding ?? String(kv[1])
+                    guard let parsed = parseBody(body) else { return nil }
+                    code = parsed
+                } else if kv[0] == "r", relayParam == nil {
+                    relayParam = String(kv[1]).removingPercentEncoding ?? String(kv[1])
+                }
             }
-            return nil
+            guard var code else { return nil }
+            code.relay = relayParam.flatMap(RelayConfig.parse(param:))
+            return code
         }
         guard trimmed.hasPrefix(prefix) else { return nil }
         return parseBody(String(trimmed.dropFirst(prefix.count)))

@@ -1,0 +1,64 @@
+import Foundation
+import XCTest
+@testable import TetherCore
+
+final class RelayConfigTests: XCTestCase {
+    private let room = String(repeating: "r", count: 22)
+    private let clientSecret = String(repeating: "c", count: 43)
+
+    private func param(baseURL: String = "https://bridge.ialphaw.online",
+                       room: String? = nil,
+                       clientSecret: String? = nil) -> String {
+        Data("\(baseURL)|\(room ?? self.room)|\(clientSecret ?? self.clientSecret)".utf8)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private func pairingCode() -> PairingCode {
+        PairingCode(peripheralKey: Data([0x04] + Array(repeating: 0x11, count: 64)),
+                    token: Data(repeating: 0x22, count: 16), deviceName: "Android")
+    }
+
+    func testParsesAndroidBase64URLParam() throws {
+        let config = try XCTUnwrap(RelayConfig.parse(param: param()))
+
+        XCTAssertEqual(config.baseURL, "https://bridge.ialphaw.online")
+        XCTAssertEqual(config.room, room)
+        XCTAssertEqual(config.clientSecret, clientSecret)
+    }
+
+    func testBuildsWebSocketURLForHTTPSAndLocalHTTP() throws {
+        let hosted = try XCTUnwrap(RelayConfig.parse(param: param()))
+        let local = try XCTUnwrap(RelayConfig.parse(param: param(baseURL: "http://127.0.0.1:8787")))
+
+        XCTAssertEqual(hosted.webSocketURL?.absoluteString,
+                       "wss://bridge.ialphaw.online/v1/rooms/\(room)/ws?role=client")
+        XCTAssertEqual(local.webSocketURL?.absoluteString,
+                       "ws://127.0.0.1:8787/v1/rooms/\(room)/ws?role=client")
+    }
+
+    func testRejectsInvalidRoomAndNonHTTPURL() {
+        XCTAssertNil(RelayConfig.parse(param: param(room: String(repeating: "r", count: 21))))
+        XCTAssertNil(RelayConfig.parse(param: param(room: "r" + String(repeating: "!", count: 21))))
+        XCTAssertNil(RelayConfig.parse(param: param(baseURL: "ftp://bridge.ialphaw.online")))
+        XCTAssertNil(RelayConfig.parse(param: param(clientSecret: String(repeating: "c", count: 42))))
+        XCTAssertNil(RelayConfig.parse(param: param(clientSecret: "!" + String(repeating: "c", count: 42))))
+    }
+
+    func testPairingLinkCarriesRelayWithoutChangingLegacyCodes() throws {
+        let legacy = pairingCode()
+        let oldCode = try XCTUnwrap(PairingCode.parse(legacy.string))
+        let oldLink = try XCTUnwrap(PairingCode.parse(legacy.link))
+        XCTAssertNil(oldCode.relay)
+        XCTAssertNil(oldLink.relay)
+        XCTAssertEqual(oldCode.string, legacy.string)
+        XCTAssertEqual(oldCode.link, legacy.link)
+
+        let parsed = try XCTUnwrap(PairingCode.parse(legacy.link + "&r=" + param()))
+        XCTAssertEqual(parsed.relay, RelayConfig(baseURL: "https://bridge.ialphaw.online",
+                                                 room: room,
+                                                 clientSecret: clientSecret))
+    }
+}
