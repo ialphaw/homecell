@@ -7,15 +7,20 @@ import android.os.Looper
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import app.tether.R
 import app.tether.relay.RelayConfig
 import app.tether.relay.RelayPush
+import app.tether.relay.RelayPushResult
 import app.tether.relay.RelayRooms
 import app.tether.relay.RelayStore
 import java.lang.ref.WeakReference
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import okhttp3.OkHttpClient
 
@@ -24,24 +29,42 @@ class RelayActivity : Screen() {
     private val store by lazy { RelayStore(applicationContext) }
     private val roomHttp by lazy { OkHttpClient() }
     private val roomExecutor = Executors.newSingleThreadExecutor()
-    private var urlValue: String? = null
+    private val relayCallbackHandler = Handler(Looper.getMainLooper())
+    private val roomCallbackHandler = Handler(Looper.getMainLooper())
+    @Volatile private var relayScreenActive = false
+    private var lastFocusedInput: EditText? = null
     private var creating = false
     private var error: String? = null
-    private var urlField: EditText? = null
-    private var tokenField: EditText? = null
+    private lateinit var urlField: EditText
+    private lateinit var tokenField: EditText
+    private val relayListener: () -> Unit = {
+        if (relayScreenActive) relayCallbackHandler.post {
+            if (relayScreenActive && !isFinishing && !isDestroyed) render()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        urlValue = store.config?.baseUrl ?: RelayConfig.DEFAULT_URL
-
-        // RelayClient callbacks arrive on OkHttp's thread. Keep this long-lived listener from retaining a finished screen.
-        val screen = WeakReference(this)
-        val mainHandler = Handler(Looper.getMainLooper())
-        app.relay.addListener {
-            mainHandler.post {
-                screen.get()?.takeUnless { it.isFinishing || it.isDestroyed }?.render()
-            }
+        urlField = editField(getString(R.string.relay_url_hint)).apply {
+            setText(store.config?.baseUrl ?: RelayConfig.DEFAULT_URL)
+            setOnFocusChangeListener { _, hasFocus -> inputFocusChanged(this, hasFocus) }
         }
+        tokenField = editField(getString(R.string.relay_token_hint), password = true).apply {
+            setOnFocusChangeListener { _, hasFocus -> inputFocusChanged(this, hasFocus) }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        relayScreenActive = true
+        app.relay.addListener(relayListener)
+    }
+
+    override fun onPause() {
+        relayScreenActive = false
+        app.relay.removeListener(relayListener)
+        relayCallbackHandler.removeCallbacksAndMessages(null)
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -50,22 +73,16 @@ class RelayActivity : Screen() {
     }
 
     override fun build() {
-        urlValue = urlField?.text?.toString() ?: urlValue ?: RelayConfig.DEFAULT_URL
         topBar(getString(R.string.relay_title), true)
 
         val setup = card()
         header(setup, getString(R.string.relay_setup))
         setup.addView(text(getString(R.string.relay_url_label), 12f, R.color.muted, medium = true))
-        val url = editField(getString(R.string.relay_url_hint)).apply {
-            setText(urlValue)
-            isSingleLine = true
-        }
-        urlField = url
-        setup.addView(url, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(12) })
+        (urlField.parent as? ViewGroup)?.removeView(urlField)
+        setup.addView(urlField, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(12) })
         setup.addView(text(getString(R.string.relay_token_label), 12f, R.color.muted, medium = true))
-        val token = editField(getString(R.string.relay_token_hint), password = true)
-        tokenField = token
-        setup.addView(token, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        (tokenField.parent as? ViewGroup)?.removeView(tokenField)
+        setup.addView(tokenField, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         setup.addView(muted(getString(R.string.relay_token_note)).apply { setPadding(0, dp(8), 0, dp(4)) })
         error?.let { setup.addView(text(it, 12f, R.color.bad).apply { setPadding(0, dp(4), 0, dp(4)) }) }
         chips(setup, chip(getString(if (creating) R.string.relay_creating else R.string.relay_create_room)) {
@@ -84,9 +101,32 @@ class RelayActivity : Screen() {
         row(status, null, if (app.relay.hasBarkConfig) Tone.OK else Tone.NEUTRAL, getString(R.string.relay_bark),
             end = value(yesNo(app.relay.hasBarkConfig), if (app.relay.hasBarkConfig) Tone.OK else null))
         row(status, null, Tone.NEUTRAL, getString(R.string.relay_last_push),
-            end = value(store.lastPush ?: getString(R.string.relay_no_push)))
+            end = value(formatLastPush(store.lastPush)))
         chips(status, chip(getString(R.string.relay_test_push)) { testPush() })
         if (config != null) chips(status, chip(getString(R.string.relay_remove_room)) { confirmRemove() })
+        lastFocusedInput?.takeIf { it === urlField || it === tokenField }?.requestFocus()
+    }
+
+    private fun inputFocusChanged(field: EditText, hasFocus: Boolean) {
+        if (hasFocus) {
+            lastFocusedInput = field
+        } else {
+            roomCallbackHandler.post {
+                if (!urlField.hasFocus() && !tokenField.hasFocus()) lastFocusedInput = null
+            }
+        }
+    }
+
+    private fun formatLastPush(result: RelayPushResult?): String {
+        if (result == null) return getString(R.string.relay_no_push)
+        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(result.timestampMs))
+        val details = when {
+            result.sent -> getString(R.string.relay_push_sent, result.status)
+            result.reason == "foreground" -> getString(R.string.relay_push_skipped_foreground)
+            result.reason == "network" -> getString(R.string.relay_push_failed_network)
+            else -> getString(R.string.relay_push_failed_status, result.status)
+        }
+        return getString(R.string.relay_last_push_format, time, details)
     }
 
     private fun editField(hintText: String, password: Boolean = false) = EditText(this).apply {
@@ -109,22 +149,33 @@ class RelayActivity : Screen() {
 
     private fun createRoom() {
         if (creating) return
-        val normalized = RelayRooms.normalizeBaseUrl(urlField?.text?.toString().orEmpty())
+        if (store.config != null) {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.relay_replace_room_confirm)
+                .setPositiveButton(R.string.relay_create_room) { _, _ -> createRoomConfirmed() }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return
+        }
+        createRoomConfirmed()
+    }
+
+    private fun createRoomConfirmed() {
+        val normalized = RelayRooms.normalizeBaseUrl(urlField.text.toString())
         if (normalized == null) {
             error = getString(R.string.relay_invalid_url)
             render()
             return
         }
-        val enrollmentToken = tokenField?.text?.toString().orEmpty()
+        val enrollmentToken = tokenField.text.toString()
         if (enrollmentToken.isBlank()) {
             error = getString(R.string.relay_token_required)
             render()
             return
         }
 
-        urlValue = normalized
-        urlField?.setText(normalized)
-        tokenField?.setText("")
+        urlField.setText(normalized)
+        tokenField.setText("")
         error = null
         creating = true
         render()
@@ -132,7 +183,7 @@ class RelayActivity : Screen() {
         val app = app
         val store = store
         val http = roomHttp
-        val mainHandler = main
+        val mainHandler = roomCallbackHandler
         val screen = WeakReference(this)
         roomExecutor.execute {
             val result = RelayRooms.create(http, normalized, enrollmentToken)
@@ -144,17 +195,25 @@ class RelayActivity : Screen() {
             }
             mainHandler.post {
                 val activity = screen.get() ?: return@post
+                if (activity.isFinishing || activity.isDestroyed) return@post
                 activity.creating = false
-                if (config == null) {
-                    activity.error = activity.getString(
-                        R.string.relay_create_failed,
-                        result.exceptionOrNull()?.message ?: activity.getString(R.string.relay_unknown_error),
-                    )
+                activity.error = if (config == null) {
+                    when (val failure = result.exceptionOrNull()) {
+                        is RelayRooms.InvalidUrl -> activity.getString(R.string.relay_invalid_url)
+                        is RelayRooms.HttpFailure -> if (failure.status == 401) {
+                            activity.getString(R.string.relay_enrollment_rejected)
+                        } else {
+                            activity.getString(R.string.relay_http_error, failure.status)
+                        }
+                        else -> activity.getString(R.string.relay_network_error)
+                    }
                 } else {
-                    activity.error = null
-                    if (!activity.isFinishing) Toast.makeText(activity, R.string.relay_create_success, Toast.LENGTH_SHORT).show()
+                    null
                 }
-                if (!activity.isFinishing && !activity.isDestroyed) activity.render()
+                if (config != null && activity.relayScreenActive) {
+                    Toast.makeText(activity, R.string.relay_create_success, Toast.LENGTH_SHORT).show()
+                }
+                if (activity.relayScreenActive) activity.render()
             }
         }
     }

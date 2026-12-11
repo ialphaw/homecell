@@ -376,9 +376,16 @@
     <string name="relay_remove_room">Remove room</string>
     <string name="relay_remove_confirm">Remove this relay room and its Bark settings?</string>
     <string name="relay_invalid_url">Enter an HTTPS URL. HTTP is allowed only for localhost or 10.0.2.2.</string>
-    <string name="relay_create_failed">Could not create the room: %1$s</string>
+    <string name="relay_enrollment_rejected">The enrollment token was rejected.</string>
+    <string name="relay_http_error">The relay responded with HTTP %1$d.</string>
+    <string name="relay_network_error">Could not reach the relay.</string>
     <string name="relay_create_success">Relay room created.</string>
-    <string name="relay_unknown_error">unknown error</string>
+    <string name="relay_replace_room_confirm">Creating a new room replaces this one. Your iPhone must scan the new pairing QR code to reconnect.</string>
+    <string name="relay_push_sent">sent (%1$d)</string>
+    <string name="relay_push_skipped_foreground">skipped — iPhone app open</string>
+    <string name="relay_push_failed_network">failed — Bark unreachable</string>
+    <string name="relay_push_failed_status">failed (%1$d)</string>
+    <string name="relay_last_push_format">%1$s %2$s</string>
     <string name="relay_yes">Yes</string>
     <string name="relay_no">No</string>
 </resources>

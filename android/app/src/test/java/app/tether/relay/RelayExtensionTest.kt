@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,7 +19,8 @@ import org.junit.Test
 class RelayExtensionTest {
     @Test fun validBarkConfigIsStoredAndAcknowledged() {
         val store = FakePrefs()
-        val harness = Harness(extension(store))
+        var notified = 0
+        val harness = Harness(extension(store, onBarkConfigured = { notified++ }))
 
         harness.deliver(BARK, JSONObject().put("device", "AbCd_1234").put("key", "k".repeat(32)))
         val reply = harness.reply()
@@ -27,6 +29,41 @@ class RelayExtensionTest {
         assertTrue(reply.b.getBoolean("ok"))
         assertEquals("AbCd_1234", store.barkDevice)
         assertEquals("k".repeat(32), store.barkKey)
+        assertEquals(1, notified)
+    }
+
+    @Test fun dryBarkConfigAcknowledgesWithoutStoringOrNotifying() {
+        val store = FakePrefs()
+        var notified = 0
+        val harness = Harness(extension(store, onBarkConfigured = { notified++ }))
+        harness.link.dry = true
+
+        harness.deliver(BARK, JSONObject().put("device", "AbCd_1234").put("key", "k".repeat(32)))
+        val reply = harness.reply()
+
+        assertTrue(reply.b.getBoolean("ok"))
+        assertNull(store.barkDevice)
+        assertNull(store.barkKey)
+        assertEquals(0, notified)
+    }
+
+    @Test fun dryTestPushRepliesWithoutCallingPushOrSchedulingTimeout() {
+        var pushCalled = false
+        val scheduled = ArrayList<() -> Unit>()
+        val harness = Harness(extension(
+            FakePrefs(),
+            push = { _, _, _ -> pushCalled = true; true },
+            schedule = { _, run -> scheduled += run },
+        ))
+        harness.link.dry = true
+
+        val reply = harness.request(TEST, JSONObject())
+
+        assertFalse(pushCalled)
+        assertTrue(scheduled.isEmpty())
+        assertFalse(reply.b.getBoolean("sent"))
+        assertEquals(0, reply.b.getInt("status"))
+        assertEquals("dry", reply.b.getString("error"))
     }
 
     @Test fun malformedBarkKeyIsRejectedWithoutStoringEitherCredential() {
@@ -139,6 +176,9 @@ class RelayExtensionTest {
         assertNull(RelayRooms.normalizeBaseUrl("http://relay.example"))
         assertNull(RelayRooms.normalizeBaseUrl("ftp://relay.example"))
         assertNull(RelayRooms.normalizeBaseUrl("https://"))
+        assertNull(RelayRooms.normalizeBaseUrl("https://relay.example/path"))
+        assertNull(RelayRooms.normalizeBaseUrl("https://relay.example?query=1"))
+        assertNull(RelayRooms.normalizeBaseUrl("https://relay.example#fragment"))
     }
 
     @Test fun roomCreationSendsRoomAndHashesWithEnrollmentBearer() = withServer { server ->
@@ -158,15 +198,33 @@ class RelayExtensionTest {
         assertEquals(sha256(config.clientSecret), body.getString("clientHash"))
     }
 
-    @Test fun roomCreationReportsHttpStatusWithoutLeakingEnrollmentToken() = withServer { server ->
+    @Test fun invalidRoomUrlReturnsTypedFailure() {
+        val result = RelayRooms.create(OkHttpClient(), "https://relay.example/path", "enroll-secret")
+
+        assertTrue(result.exceptionOrNull() is RelayRooms.InvalidUrl)
+    }
+
+    @Test fun roomCreationReportsTypedHttpStatusWithoutLeakingEnrollmentToken() = withServer { server ->
         server.enqueue(MockResponse().setResponseCode(401).setBody("enroll-secret rejected"))
         val result = RelayRooms.create(OkHttpClient(), server.url("/").toString(), "enroll-secret")
+        val failure = result.exceptionOrNull()
 
-        assertTrue(result.isFailure)
-        assertEquals("HTTP 401", result.exceptionOrNull()?.message)
-        assertFalse(result.exceptionOrNull()?.message.orEmpty().contains("enroll-secret"))
+        assertTrue(failure is RelayRooms.HttpFailure)
+        assertEquals(401, (failure as RelayRooms.HttpFailure).status)
+        assertFalse(failure.message.orEmpty().contains("enroll-secret"))
         assertEquals("Bearer enroll-secret", requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)).getHeader("Authorization"))
     }
+
+    @Test fun roomCreationReportsTypedNetworkFailureWithoutLeakingEnrollmentToken() = withServer { server ->
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        val http = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
+        val result = RelayRooms.create(http, server.url("/").toString(), "enroll-secret")
+        val failure = result.exceptionOrNull()
+
+        assertTrue(failure is RelayRooms.NetworkFailure)
+        assertFalse(failure?.message.orEmpty().contains("enroll-secret"))
+    }
+
     @Test fun malformedEnrollmentTokenCannotEscapeInAnExceptionMessage() = withServer { server ->
         val token = "enroll-secret" + 10.toChar() + "X-Test: injected"
 
@@ -182,7 +240,8 @@ class RelayExtensionTest {
         deviceName: () -> String = { "Test Phone" },
         testPushBody: (String) -> String = { "Test push from $it" },
         schedule: (Long, () -> Unit) -> Unit = { _, _ -> },
-    ) = RelayExtension(store, push, deviceName, testPushBody, schedule)
+        onBarkConfigured: () -> Unit = {},
+    ) = RelayExtension(store, push, deviceName, testPushBody, schedule, onBarkConfigured)
 
     private fun withServer(block: (MockWebServer) -> Unit) {
         val server = MockWebServer()
@@ -202,7 +261,7 @@ class RelayExtensionTest {
         override var config: RelayConfig? = null
         override var barkDevice: String? = null
         override var barkKey: String? = null
-        override var lastPush: String? = null
+        override var lastPush: RelayPushResult? = null
         override fun clear() { config = null; barkDevice = null; barkKey = null; lastPush = null }
     }
 
@@ -223,6 +282,7 @@ class RelayExtensionTest {
         override val peerName = "Test iPhone"
         override val peerKind = "iphone"
         override val transport = "memory"
+        override var dry = false
         val sent = ArrayList<Message>()
         override fun send(m: Message): Boolean { sent += m; return true }
     }

@@ -1,10 +1,7 @@
 package app.tether.relay
 
 import app.tether.link.Transport
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.LinkedHashMap
-import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 import okhttp3.OkHttpClient
@@ -116,6 +113,12 @@ class RelayClient(
 
     /** Registers for connection, peer and last-push state changes. */
     fun addListener(l: () -> Unit) { listeners.add(l) }
+
+    /** Stops delivering state changes to a screen that is no longer visible. */
+    fun removeListener(l: () -> Unit) { listeners.remove(l) }
+
+    /** Notifies listeners after an external writer changes relay-backed state such as Bark configuration. */
+    internal fun notifyChanged() = notifyListeners()
 
     private fun openSocket(config: RelayConfig, run: Long) {
         val request = Request.Builder()
@@ -229,14 +232,8 @@ class RelayClient(
         }
         val sent = frame.optBoolean("sent")
         val status = frame.optInt("status")
-        val reason = frame.optString("reason", "")
-        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        store.lastPush = when {
-            sent -> "$time sent $status"
-            reason == "foreground" -> "$time skipped (iPhone open)"
-            reason == "network" -> "$time failed (Bark unreachable)"
-            else -> "$time failed $status"
-        }
+        val reason = frame.optString("reason").takeIf { it.isNotEmpty() }
+        store.lastPush = RelayPushResult(System.currentTimeMillis(), sent, status, reason)
         notifyListeners()
         result?.invoke(sent, status)
     }

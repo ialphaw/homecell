@@ -22,6 +22,7 @@ class RelayExtension internal constructor(
     private val deviceName: () -> String,
     private val testPushBody: (deviceName: String) -> String,
     private val schedule: (delayMs: Long, block: () -> Unit) -> Unit,
+    private val onBarkConfigured: () -> Unit,
 ) : TetherExtension {
     constructor(
         store: RelayPrefs,
@@ -34,6 +35,7 @@ class RelayExtension internal constructor(
         deviceName,
         testPushBody,
         { delayMs, block -> Handler(Looper.getMainLooper()).postDelayed({ block() }, delayMs) },
+        relay::notifyChanged,
     )
 
     override val id = ID
@@ -58,12 +60,19 @@ class RelayExtension internal constructor(
             session.reply(message, JSONObject().put("ok", false).put("error", "bad_key"))
             return
         }
-        store.barkDevice = device
-        store.barkKey = key
+        if (!session.dry) {
+            store.barkDevice = device
+            store.barkKey = key
+            onBarkConfigured()
+        }
         session.reply(message, JSONObject().put("ok", true))
     }
 
     private fun testPush(session: ExtensionSession, message: Message) {
+        if (session.dry) {
+            session.reply(message, JSONObject().put("sent", false).put("status", 0).put("error", "dry"))
+            return
+        }
         val replied = AtomicBoolean(false)
         fun reply(body: JSONObject) {
             if (replied.compareAndSet(false, true)) session.reply(message, body)
@@ -94,15 +103,21 @@ class RelayExtension internal constructor(
 
 /** Creates a relay room and returns its local-only credentials after the relay accepts the enrollment. */
 object RelayRooms {
+    sealed class Failure(message: String) : IllegalStateException(message)
+    class InvalidUrl : Failure("invalid_url")
+    data class HttpFailure(val status: Int) : Failure("http_failure")
+    class NetworkFailure : Failure("network_failure")
+
     private val JSON = "application/json; charset=utf-8".toMediaType()
     private val LOCAL_HTTP_HOSTS = setOf("127.0.0.1", "localhost", "10.0.2.2")
 
-    /** Trims surrounding whitespace and trailing slashes; plain HTTP is limited to loopback/emulator hosts. */
+    /** Accepts a bare relay origin, trims whitespace/trailing slashes, and restricts plain HTTP to local hosts. */
     fun normalizeBaseUrl(input: String): String? {
         val normalized = input.trim().trimEnd('/')
         if (!normalized.startsWith("https://") && !normalized.startsWith("http://")) return null
         val parsed = normalized.toHttpUrlOrNull() ?: return null
         if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
+        if (parsed.encodedPath != "/" || parsed.query != null || parsed.fragment != null) return null
         return when {
             normalized.startsWith("https://") && parsed.isHttps -> normalized
             normalized.startsWith("http://") && !parsed.isHttps && parsed.host in LOCAL_HTTP_HOSTS -> normalized
@@ -113,7 +128,7 @@ object RelayRooms {
     /** Enrolls a newly generated room. The enrollment token is only sent as a request header and is never retained. */
     fun create(http: OkHttpClient, baseUrl: String, enrollToken: String): Result<RelayConfig> {
         val normalized = normalizeBaseUrl(baseUrl)
-            ?: return Result.failure(IllegalArgumentException("Invalid relay URL"))
+            ?: return Result.failure(InvalidUrl())
         val config = RelayConfig.generate(normalized)
         return try {
             val body = JSONObject()
@@ -129,11 +144,11 @@ object RelayRooms {
                 .build()
             http.newCall(request).execute().use { response ->
                 if (response.code == 201) Result.success(config)
-                else Result.failure(IllegalStateException("HTTP ${response.code}"))
+                else Result.failure(HttpFailure(response.code))
             }
         } catch (_: Exception) {
             // Do not surface transport exceptions: their messages may include request details.
-            Result.failure(IllegalStateException("Room creation failed"))
+            Result.failure(NetworkFailure())
         }
     }
 }

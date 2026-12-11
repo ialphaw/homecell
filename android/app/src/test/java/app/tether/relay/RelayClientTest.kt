@@ -123,9 +123,14 @@ class RelayClientTest {
         assertEquals(BarkCrypto.seal(json, store.barkKey!!, iv).ct, frame.getString("ct"))
         assertFalse(frame.has("force"))
 
+        val startedAt = System.currentTimeMillis()
         listener.sendText("""{"t":"pushed","id":"$id","sent":true,"status":200}""")
         assertEquals(true to 200, results.poll(5, TimeUnit.SECONDS))
-        assertTrue(requireNotNull(store.lastPush).matches(Regex("\\d{2}:\\d{2} sent 200")))
+        val lastPush = requireNotNull(store.lastPush)
+        assertTrue(lastPush.sent)
+        assertEquals(200, lastPush.status)
+        assertNull(lastPush.reason)
+        assertTrue(lastPush.timestampMs in startedAt..System.currentTimeMillis())
     }
 
     @Test fun pushResultsMatchIdsAndReasonSpecificStatus() = withFixture {
@@ -148,11 +153,17 @@ class RelayClientTest {
 
         listener.sendText("""{"t":"pushed","id":"$secondId","sent":false,"status":0,"reason":"foreground"}""")
         assertEquals(false to 0, secondResult.poll(5, TimeUnit.SECONDS))
-        assertTrue(requireNotNull(store.lastPush).matches(Regex("\\d{2}:\\d{2} skipped \\(iPhone open\\)")))
+        val foreground = requireNotNull(store.lastPush)
+        assertFalse(foreground.sent)
+        assertEquals(0, foreground.status)
+        assertEquals("foreground", foreground.reason)
 
         listener.sendText("""{"t":"pushed","id":"$firstId","sent":false,"status":0,"reason":"network"}""")
         assertEquals(false to 0, firstResult.poll(5, TimeUnit.SECONDS))
-        assertTrue(requireNotNull(store.lastPush).matches(Regex("\\d{2}:\\d{2} failed \\(Bark unreachable\\)")))
+        val network = requireNotNull(store.lastPush)
+        assertFalse(network.sent)
+        assertEquals(0, network.status)
+        assertEquals("network", network.reason)
     }
 
     @Test fun localTransportCloseClosesSocketAndReconnectsImmediately() = withFixture {
@@ -219,6 +230,18 @@ class RelayClientTest {
 
         assertFalse(scheduler.hasScheduled(100))
         assertEquals(1, server.requestCount)
+    }
+
+    @Test fun relayListenersCanBeRemoved() = withFixture {
+        val calls = AtomicInteger()
+        val listener: () -> Unit = { calls.incrementAndGet(); Unit }
+
+        client.addListener(listener)
+        client.notifyChanged()
+        client.removeListener(listener)
+        client.notifyChanged()
+
+        assertEquals(1, calls.get())
     }
 
     @Test fun lazyPushDoesNotBuildPayloadWithoutConnectedSocket() = withFixture {
@@ -308,7 +331,7 @@ class RelayClientTest {
         override var config: RelayConfig? = null
         override var barkDevice: String? = null
         override var barkKey: String? = null
-        override var lastPush: String? = null
+        override var lastPush: RelayPushResult? = null
         override fun clear() { config = null; barkDevice = null; barkKey = null; lastPush = null }
     }
 

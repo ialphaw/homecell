@@ -376,9 +376,16 @@
     <string name="relay_remove_room">حذف اتاق</string>
     <string name="relay_remove_confirm">اتاق رله و تنظیمات Bark حذف شوند؟</string>
     <string name="relay_invalid_url">نشانی HTTPS وارد کنید. HTTP فقط برای localhost یا 10.0.2.2 مجاز است.</string>
-    <string name="relay_create_failed">ساخت اتاق ناموفق بود: %1$s</string>
+    <string name="relay_enrollment_rejected">توکن راه‌اندازی پذیرفته نشد.</string>
+    <string name="relay_http_error">رله با کد HTTP %1$d پاسخ داد.</string>
+    <string name="relay_network_error">ارتباط با رله برقرار نشد.</string>
     <string name="relay_create_success">اتاق رله ساخته شد.</string>
-    <string name="relay_unknown_error">خطای نامشخص</string>
+    <string name="relay_replace_room_confirm">با ساخت اتاق تازه، اتاق فعلی جایگزین می‌شود و برای اتصال دوباره باید QR جفت‌سازی تازه را با آیفون اسکن کنید.</string>
+    <string name="relay_push_sent">ارسال شد (%1$d)</string>
+    <string name="relay_push_skipped_foreground">ارسال نشد؛ برنامهٔ آیفون باز است</string>
+    <string name="relay_push_failed_network">ارسال ناموفق بود؛ Bark در دسترس نیست</string>
+    <string name="relay_push_failed_status">ارسال ناموفق بود (%1$d)</string>
+    <string name="relay_last_push_format">%1$s — %2$s</string>
     <string name="relay_yes">بله</string>
     <string name="relay_no">خیر</string>
 </resources>
