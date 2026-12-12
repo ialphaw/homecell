@@ -92,7 +92,8 @@ Routes (all JSON errors as `{"error": "<code>"}`):
   used; transport name `relay`. On `peer up` the handshake starts; on socket loss or `peer down` the session resets
   and the socket reconnects (backoff 1, 2, 4 … 30 s; at once on `appBecameActive` and on a network path change).
 - **Foreground heartbeat**: `{"t":"fg"}` at connect and every 10 s while the app is active.
-- **Settings › Link › Relay**: on/off, status (relay connected, A52 online), Bark device key field, generated
+- **Settings › Link › Relay** (shown when the pairing code carried a relay; pairing with a code without `r=` returns
+  to Bluetooth, so there is no separate on/off in v1): status (relay connected, A52 online), Bark device key field, generated
   32-char encryption key with Copy (the user pastes it into Bark › Encryption › AES-256-CBC), "Send to Android phone"
   (`x.online.ialphaw.relay.bark`), "Test push" (`x.online.ialphaw.relay.test`).
 - **`tether://open`** opens the app (already the app's URL scheme); the link connects on activation and the ringing
