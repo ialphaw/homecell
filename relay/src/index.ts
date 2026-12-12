@@ -22,6 +22,7 @@ const WS_PATH = /^\/v1\/rooms\/([A-Za-z0-9_-]{22})\/ws$/;
 export const FOREGROUND_MS = 15_000;
 const MAX_CT = 8192;
 const PUSH_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
+const NOTIFICATION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export async function sha256hex(s: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -121,6 +122,8 @@ export class Room extends DurableObject<Env> {
     try { m = JSON.parse(msg); } catch { return; }
     if (att.role === "client" && m.t === "fg") {
       ws.serializeAttachment({ ...att, fg: Date.now() } satisfies Attachment);
+    } else if (att.role === "client" && m.t === "bg") {
+      ws.serializeAttachment({ ...att, fg: 0 } satisfies Attachment);
     } else if (att.role === "phone" && m.t === "push") {
       this.ctx.waitUntil(this.replyPush(ws, m));
     }
@@ -137,8 +140,11 @@ export class Room extends DurableObject<Env> {
     status: number;
     reason?: "foreground" | "bad_request" | "network";
   }> {
-    const { device, ct, iv, force, id } = m;
+    const { device, ct, iv, force, id, nid } = m;
+    const isDelete = m.delete === true;
     const validId = id === undefined || (typeof id === "string" && PUSH_ID_RE.test(id));
+    const validNid = nid === undefined || (typeof nid === "string" && NOTIFICATION_ID_RE.test(nid));
+    const notificationId = typeof nid === "string" && NOTIFICATION_ID_RE.test(nid) ? nid : null;
     const withId = typeof id === "string" && PUSH_ID_RE.test(id) ? { id } : {};
     const result = (
       sent: boolean,
@@ -146,17 +152,23 @@ export class Room extends DurableObject<Env> {
       reason?: "foreground" | "bad_request" | "network",
     ) => ({ ...withId, sent, status, ...(reason ? { reason } : {}) });
 
-    if (!validId || typeof device !== "string" || !DEVICE_RE.test(device) || typeof ct !== "string" || ct.length === 0 ||
-        ct.length > MAX_CT || typeof iv !== "string" || !IV_RE.test(iv)) return result(false, 0, "bad_request");
+    if (!validId || !validNid || (m.delete !== undefined && !isDelete) ||
+        typeof device !== "string" || !DEVICE_RE.test(device) ||
+        (isDelete && notificationId === null)) return result(false, 0, "bad_request");
+    if (!isDelete && (typeof ct !== "string" || ct.length === 0 || ct.length > MAX_CT ||
+        typeof iv !== "string" || !IV_RE.test(iv))) return result(false, 0, "bad_request");
     const client = this.open("client")[0];
     const fg = client ? (client.deserializeAttachment() as Attachment).fg : 0;
     if (force !== true && Date.now() - fg < FOREGROUND_MS) return result(false, 0, "foreground");
     const base = (this.env.BARK_URL || "https://api.day.app").replace(/\/+$/, "");
     try {
+      const fields: Record<string, string> = isDelete
+        ? { id: notificationId!, delete: "1" }
+        : { ...(notificationId === null ? {} : { id: notificationId }), ciphertext: ct as string, iv: iv as string };
       const r = await fetch(`${base}/${device}`, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ ciphertext: ct, iv }).toString(),
+        body: new URLSearchParams(fields).toString(),
         signal: AbortSignal.timeout(10_000),
       });
       return result(r.ok, r.status);

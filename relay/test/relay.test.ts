@@ -155,13 +155,52 @@ describe("push", () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
     const { room } = await createRoom();
     const phone = await connect(room, "phone", PHONE);
-    phone.ws.send(JSON.stringify(push));
+    phone.ws.send(JSON.stringify({ ...push, nid: "call-7" }));
     expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: true, status: 200 });
     expect(spy).toHaveBeenCalledTimes(1);
     const [url, init] = spy.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://bark.test/AbCd_1234");
+    expect(new URLSearchParams(init.body as string).get("id")).toBe("call-7");
     expect(new URLSearchParams(init.body as string).get("ciphertext")).toBe("Y2lwaGVy");
     expect(new URLSearchParams(init.body as string).get("iv")).toBe("abcdefgh12345678");
+  });
+
+  it("posts a delete to Bark using the plaintext notification id and no ciphertext", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    phone.ws.send(JSON.stringify({
+      t: "push", id: "clear-1", device: "AbCd_1234", nid: "call-7", delete: true, force: true,
+    }));
+
+    expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "clear-1", sent: true, status: 200 });
+    const [url, init] = spy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://bark.test/AbCd_1234");
+    expect(init.body).toBe("id=call-7&delete=1");
+  });
+
+  it("rejects malformed notification ids without calling Bark", async () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    phone.ws.send(JSON.stringify({ ...push, nid: "call/7" }));
+    expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: false, status: 0, reason: "bad_request" });
+
+    phone.ws.send(JSON.stringify({ ...push, id: "push-2", nid: "x".repeat(65) }));
+    expect(await pushed(phone, 2)).toEqual({ t: "pushed", id: "push-2", sent: false, status: 0, reason: "bad_request" });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("rejects a delete without a valid notification id", async () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    phone.ws.send(JSON.stringify({ t: "push", id: "clear-1", device: "AbCd_1234", delete: true }));
+
+    expect(await pushed(phone, 1)).toEqual({
+      t: "pushed", id: "clear-1", sent: false, status: 0, reason: "bad_request",
+    });
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it("skips the push while the client is in the foreground, unless forced", async () => {
@@ -177,6 +216,24 @@ describe("push", () => {
     expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: false, status: 0, reason: "foreground" });
     phone.ws.send(JSON.stringify({ ...push, id: "push-2", force: true }));
     expect(await pushed(phone, 2)).toEqual({ t: "pushed", id: "push-2", sent: true, status: 200 });
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears foreground suppression when the client sends a background frame", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    const client = await connect(room, "client", CLIENT);
+    client.ws.send(JSON.stringify({ t: "fg" }));
+    client.ws.send(new Uint8Array([0]));
+    await until(() => phone.bins.length === 1);
+
+    client.ws.send(JSON.stringify({ t: "bg" }));
+    client.ws.send(new Uint8Array([0]));
+    await until(() => phone.bins.length === 2);
+    phone.ws.send(JSON.stringify(push));
+
+    expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: true, status: 200 });
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
