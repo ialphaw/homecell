@@ -48,7 +48,7 @@ phone is not connected it says so and **Show in Keypad** (or Cancel) leaves the 
 | --- | --- | --- |
 | Default calling app (iOS 18.2 or later): every phone number you tap opens Tether | Settings › Apps › Default Apps › Calling › choose Tether (shown under its display name) | Paid developer program only (`com.apple.developer.calling-app`); with a free account the app is not offered there |
 | The Phone app's Recents: Tether's calls are listed there as a SIM's calls are; tap one to call back through the Android phone | On by default; Link tab › Numbers in other apps › **Show calls in the Phone app** turns it off | Any |
-| Names in the Phone app, Siri and caller ID: the Android phone's contacts copied into a "Tether" group in the iPhone's Contacts and kept up to date (numbers already in your own contacts are left out; switching it off deletes exactly those copies) | Link tab › Numbers in other apps › **Copy contacts to this iPhone** (off by default; asks for Contacts access) | Any |
+| Names in the Phone app, Siri and caller ID: the Android phone's contacts copied into a "Tether" group in the iPhone's Contacts and kept up to date (numbers already in your own contacts are left out; switching it off deletes exactly those copies) | Link tab › Numbers in other apps › **Copy contacts to this iPhone** (off by default; asks for Contacts access; Android phone mode only) | Any |
 | Shortcuts / Siri: "Call with Tether" | Nothing (the App Shortcut is built in). Siri asks for the number. In a shortcut, pass a number or any text containing one, e.g. *Receive text from Share Sheet → Call a Number*, to call a number selected in any app via Share | Any |
 | URL scheme: `tether://dial?number=%2B15550100` (also `tether:call?number=…`, `tether://dial/<number>`) | Use it from Shortcuts (Open URL) or a link; iOS asks "Open in …?" first | Any |
 
@@ -89,9 +89,13 @@ there is no way to put Tether in the button list of the Contacts app or to make 
 
 ## Contacts and Recents
 
-- Contacts: search (any notation of a number, Persian digits too), edit, add, delete numbers, favourites at the
-  top. Edits are written to the Android phone's contacts and keep each number's account and label.
-- **Import from iPhone** (iPhone, Contacts › **+**): iOS asks what the app may read (all contacts, or on iOS 18 only
+- **Contacts from** (Link tab): **This iPhone** (the default) or **Android phone**.
+- In **This iPhone** mode, Cellular shows this iPhone's Contacts everywhere: Contacts, Recents, Messages and calls.
+  **New contact** and **Edit** open Apple's contact editor and save to this iPhone; favourites are kept on the iPhone.
+- In **Android phone** mode, Contacts shows the Android phone's contacts; edits are written there and keep each
+  number's account and label. **Import from iPhone** (iPhone, Contacts › **+**) and **Copy contacts to this iPhone**
+  apply only in this mode.
+- **Import from iPhone** (Android phone mode only): iOS asks what the app may read (all contacts, or on iOS 18 only
   chosen ones; *Choose More Contacts…* adds to them later). Contacts the Android phone does not have yet are listed;
   duplicates (same number, or the same e-mail address when there is no number) are skipped. Names, numbers and e-mail
   addresses are saved on the Android phone as phone contacts (not into a Google account). Google contacts are included
