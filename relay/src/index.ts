@@ -10,6 +10,7 @@ export interface Env {
 }
 
 type Role = "phone" | "client";
+type RequestWithCf = Request & { cf?: { colo?: string } };
 interface RoomRecord { phoneHash: string; clientHash: string; created: number }
 interface Attachment { role: Role; fg: number }
 
@@ -69,6 +70,7 @@ export default {
       const role = url.searchParams.get("role");
       if (role !== "phone" && role !== "client") return json(400, { error: "bad_role" });
       if (!bearer(req)) return json(401, { error: "unauthorized" });
+      console.log(JSON.stringify({ ev: "enter", role, entry: (req as RequestWithCf).cf?.colo ?? null }));
       return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
     }
     return json(404, { error: "not_found" });
@@ -76,6 +78,8 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 export class Room extends DurableObject<Env> {
+  private colo: Promise<string | null> | undefined;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // Keep-alive pings are answered without waking (or billing) the object.
@@ -99,11 +103,30 @@ export class Room extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const ws = pair[1];
     this.ctx.acceptWebSocket(ws, [role]);
+    this.ctx.waitUntil(this.logWhere(req, role));
     ws.serializeAttachment({ role, fg: 0 } satisfies Attachment);
     const peer = this.open(other(role))[0];
     send(ws, { t: "peer", up: !!peer });
     if (peer) send(peer, { t: "peer", up: true });
     return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  private async logWhere(req: Request, role: Role): Promise<void> {
+    this.colo ??= fetch("https://www.cloudflare.com/cdn-cgi/trace")
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const line = (await response.text()).split(/\r?\n/).find((value) => value.startsWith("colo="));
+        return line?.slice(5) || null;
+      })
+      .catch(() => null);
+    const doColo = await this.colo;
+    console.log(JSON.stringify({
+      ev: "where",
+      role,
+      entry: (req as RequestWithCf).cf?.colo ?? null,
+      room: this.ctx.id.toString().slice(0, 8),
+      doColo,
+    }));
   }
 
   /** Sockets of a role that are still open and not being replaced. */

@@ -50,6 +50,12 @@ async function until(cond: () => boolean, ms = 2000): Promise<void> {
   }
 }
 
+const TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace";
+
+function barkCalls(spy: { mock: { calls: Parameters<typeof fetch>[] } }) {
+  return spy.mock.calls.filter(([input]) => String(input) !== TRACE_URL);
+}
+
 const peerEvents = (s: Sock) => s.texts.filter((m) => m.t === "peer").map((m) => m.up);
 
 afterEach(() => vi.restoreAllMocks());
@@ -70,7 +76,27 @@ describe("room creation", () => {
   });
 });
 
+
+
 describe("sockets", () => {
+  it("logs the room Durable Object colo on accepted sockets", async () => {
+    const { room } = await createRoom();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      expect(String(input)).toBe("https://www.cloudflare.com/cdn-cgi/trace");
+      return new Response("colo=FRA\n");
+    });
+
+    await connect(room, "phone", PHONE);
+    await until(() => log.mock.calls.some(([line]) =>
+      (JSON.parse(String(line)) as Record<string, unknown>).ev === "where",
+    ));
+    const where = log.mock.calls
+      .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .find((event) => event.ev === "where");
+    expect(where).toMatchObject({ ev: "where", role: "phone", doColo: "FRA" });
+  });
+
   it("refuses a wrong secret and an unknown room", async () => {
     const { room } = await createRoom();
     const bad = await relay.fetch(`https://relay.test/v1/rooms/${room}/ws?role=phone`, {
@@ -157,8 +183,8 @@ describe("push", () => {
     const phone = await connect(room, "phone", PHONE);
     phone.ws.send(JSON.stringify({ ...push, nid: "call-7" }));
     expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: true, status: 200 });
-    expect(spy).toHaveBeenCalledTimes(1);
-    const [url, init] = spy.mock.calls[0] as [string, RequestInit];
+    expect(barkCalls(spy)).toHaveLength(1);
+    const [url, init] = barkCalls(spy)[0] as [string, RequestInit];
     expect(url).toBe("https://bark.test/AbCd_1234");
     expect(new URLSearchParams(init.body as string).get("id")).toBe("call-7");
     expect(new URLSearchParams(init.body as string).get("ciphertext")).toBe("Y2lwaGVy");
@@ -174,7 +200,7 @@ describe("push", () => {
     }));
 
     expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "clear-1", sent: true, status: 200 });
-    const [url, init] = spy.mock.calls[0] as [string, RequestInit];
+    const [url, init] = barkCalls(spy)[0] as [string, RequestInit];
     expect(url).toBe("https://bark.test/AbCd_1234");
     expect(init.body).toBe("id=call-7&delete=1");
   });
@@ -188,7 +214,7 @@ describe("push", () => {
 
     phone.ws.send(JSON.stringify({ ...push, id: "push-2", nid: "x".repeat(65) }));
     expect(await pushed(phone, 2)).toEqual({ t: "pushed", id: "push-2", sent: false, status: 0, reason: "bad_request" });
-    expect(spy).not.toHaveBeenCalled();
+    expect(barkCalls(spy)).toHaveLength(0);
   });
 
   it("rejects a delete without a valid notification id", async () => {
@@ -200,7 +226,7 @@ describe("push", () => {
     expect(await pushed(phone, 1)).toEqual({
       t: "pushed", id: "clear-1", sent: false, status: 0, reason: "bad_request",
     });
-    expect(spy).not.toHaveBeenCalled();
+    expect(barkCalls(spy)).toHaveLength(0);
   });
 
   it("skips the push while the client is in the foreground, unless forced", async () => {
@@ -216,7 +242,7 @@ describe("push", () => {
     expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: false, status: 0, reason: "foreground" });
     phone.ws.send(JSON.stringify({ ...push, id: "push-2", force: true }));
     expect(await pushed(phone, 2)).toEqual({ t: "pushed", id: "push-2", sent: true, status: 200 });
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(barkCalls(spy)).toHaveLength(1);
   });
 
   it("clears foreground suppression when the client sends a background frame", async () => {
@@ -234,7 +260,7 @@ describe("push", () => {
     phone.ws.send(JSON.stringify(push));
 
     expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: true, status: 200 });
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(barkCalls(spy)).toHaveLength(1);
   });
 
   it("rejects a malformed push without calling Bark", async () => {
@@ -243,7 +269,7 @@ describe("push", () => {
     const phone = await connect(room, "phone", PHONE);
     phone.ws.send(JSON.stringify({ ...push, iv: "short" }));
     expect(await pushed(phone, 1)).toEqual({ t: "pushed", id: "push-1", sent: false, status: 0, reason: "bad_request" });
-    expect(spy).not.toHaveBeenCalled();
+    expect(barkCalls(spy)).toHaveLength(0);
   });
 
   it("rejects an invalid push id without calling Bark", async () => {
@@ -252,7 +278,7 @@ describe("push", () => {
     const phone = await connect(room, "phone", PHONE);
     phone.ws.send(JSON.stringify({ ...push, id: "invalid id" }));
     expect(await pushed(phone, 1)).toEqual({ t: "pushed", sent: false, status: 0, reason: "bad_request" });
-    expect(spy).not.toHaveBeenCalled();
+    expect(barkCalls(spy)).toHaveLength(0);
   });
 
   it("reports Bark network failures", async () => {
@@ -292,7 +318,7 @@ describe("push", () => {
     const phone = await connect(room, "phone", PHONE);
     const client = await connect(room, "client", CLIENT);
     phone.ws.send(JSON.stringify({ ...push, id: "request-1", force: true }));
-    await until(() => bark.mock.calls.length === 1);
+    await until(() => barkCalls(bark).length === 1);
 
     client.ws.send(JSON.stringify({ t: "fg" }));
     client.ws.send(new Uint8Array([0]));
@@ -314,6 +340,6 @@ describe("push", () => {
     client.ws.send(new Uint8Array([0])); // handled after the push request
     await until(() => phone.bins.length === 1);
     expect(client.texts.filter((m) => m.t === "pushed")).toEqual([]);
-    expect(spy).not.toHaveBeenCalled();
+    expect(barkCalls(spy)).toHaveLength(0);
   });
 });
