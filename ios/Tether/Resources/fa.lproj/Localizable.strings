@@ -395,18 +395,19 @@
 "Test push" = "آزمایش اعلان";
 "Bark settings saved" = "تنظیمات Bark به گوشی اندروید ارسال شد";
 "Could not save Bark settings: %@" = "ذخیرهٔ تنظیمات Bark ممکن نشد: %@";
-"Test push sent (HTTP %d)." = "اعلان آزمایشی ارسال شد (HTTP %d).";
+"Test push sent (HTTP %lld)." = "اعلان آزمایشی ارسال شد (HTTP %lld).";
 "Test push failed: %@" = "ارسال اعلان آزمایشی ناموفق بود: %@";
-"Test push failed (HTTP %d)." = "ارسال اعلان آزمایشی ناموفق بود (HTTP %d).";
+"Test push failed (HTTP %lld)." = "ارسال اعلان آزمایشی ناموفق بود (HTTP %lld).";
 "Use 1–64 letters, numbers, hyphens, or underscores." = "کلید باید ۱ تا ۶۴ حرف، عدد، خط تیره یا زیرخط داشته باشد.";
 "The Bark device key is invalid." = "کلید دستگاه Bark معتبر نیست.";
 "The Bark encryption key is invalid." = "کلید رمزگذاری Bark معتبر نیست.";
-"The Android phone is not connected." = "گوشی اندروید متصل نیست.";
+
 "The link closed before the Android phone replied." = "پیش از پاسخ گوشی اندروید، اتصال قطع شد.";
 "Configure Bark on the Android phone first." = "ابتدا تنظیمات Bark را در گوشی اندروید ثبت کنید.";
-"The Bark test push timed out." = "مهلت پاسخ اعلان آزمایشی Bark تمام شد.";
+"The Android phone did not answer in time." = "گوشی اندروید به‌موقع پاسخ نداد.";
 "Test push is unavailable in dry mode." = "ارسال اعلان در حالت آزمایشی در دسترس نیست.";
 "Error from Android phone: %@" = "خطای گوشی اندروید: %@";
+"Update Tether on the Android phone." = "Tether را در گوشی اندروید به‌روز کنید.";
 
 /* Link › Messages › SIM for texts */
 "SIM for texts" = "سیم‌کارت پیامک‌ها";

@@ -16,9 +16,8 @@ final class RelayExtensionTests: XCTestCase {
         }
     }
 
-    private func linked() throws -> (ExtensionRegistry, RelayExtension, Port, ExtensionSession) {
+    private func linked(_ relay: RelayExtension = RelayExtension()) throws -> (ExtensionRegistry, RelayExtension, Port, ExtensionSession) {
         let registry = ExtensionRegistry()
-        let relay = RelayExtension()
         try registry.register(relay)
         registry.start()
         let port = Port()
@@ -69,6 +68,47 @@ final class RelayExtensionTests: XCTestCase {
                                           RelayExtension.TestPushReply(sent: false, status: 0, error: "timeout"), re: id)
         XCTAssertTrue(registry.route(try Control.header(response), response))
         XCTAssertEqual(result, RelayExtension.TestPushResult(sent: false, status: 0, error: "timeout"))
+    }
+
+    func testMalformedAndWrongTypeRepliesFailPendingRequests() throws {
+        let (registry, relay, _, session) = try linked()
+        var barkResult: RelayExtension.BarkResult?
+        var testResult: RelayExtension.TestPushResult?
+        relay.onBarkResult = { barkResult = $0 }
+        relay.onTestPushResult = { testResult = $0 }
+        let barkID = try XCTUnwrap(relay.sendBarkConfiguration(session, device: "device", key: String(repeating: "K", count: 32)))
+        let testID = try XCTUnwrap(relay.sendTestPush(session))
+
+        let malformed = Data("{\"t\":\"\(RelayExtension.barkType)\",\"re\":\(barkID),\"b\":{\"ok\":\"not-a-bool\"}}".utf8)
+        XCTAssertTrue(registry.route(try Control.header(malformed), malformed))
+        XCTAssertEqual(barkResult, RelayExtension.BarkResult(ok: false, error: "bad_reply"))
+
+        let wrongType = try Control.encode(RelayExtension.barkType, RelayExtension.BarkReply(ok: true), re: testID)
+        XCTAssertTrue(registry.route(try Control.header(wrongType), wrongType))
+        XCTAssertEqual(testResult, RelayExtension.TestPushResult(sent: false, status: 0, error: "bad_reply"))
+    }
+
+    func testPendingRequestsTimeOut() throws {
+        let (registry, relay, _, session) = try linked(RelayExtension(timeoutSeconds: 0.05))
+        var barkResult: RelayExtension.BarkResult?
+        var testResult: RelayExtension.TestPushResult?
+        let barkTimedOut = expectation(description: "Bark request times out")
+        let testTimedOut = expectation(description: "Test push request times out")
+        relay.onBarkResult = {
+            barkResult = $0
+            if $0.error == "timeout" { barkTimedOut.fulfill() }
+        }
+        relay.onTestPushResult = {
+            testResult = $0
+            if $0.error == "timeout" { testTimedOut.fulfill() }
+        }
+
+        XCTAssertNotNil(relay.sendBarkConfiguration(session, device: "device", key: String(repeating: "K", count: 32)))
+        XCTAssertNotNil(relay.sendTestPush(session))
+        wait(for: [barkTimedOut, testTimedOut], timeout: 2)
+        XCTAssertEqual(barkResult, RelayExtension.BarkResult(ok: false, error: "timeout"))
+        XCTAssertEqual(testResult, RelayExtension.TestPushResult(sent: false, status: 0, error: "timeout"))
+        registry.linkDown()
     }
 
     func testPendingRequestFailsWhenTheExtensionLinkGoesDown() throws {

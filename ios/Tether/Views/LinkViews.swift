@@ -2,6 +2,7 @@ import AVFoundation
 import Perception
 import SwiftUI
 import TetherCore
+import UniformTypeIdentifiers
 
 struct LinkView: View {
     @Environment(\.appModel) private var model
@@ -307,9 +308,7 @@ struct LinkView: View {
 
     private var stateLine: String {
         switch model.linkState {
-        case .connected(let t):
-            let name = t == "relay" ? String(localized: "Relay") : (t == "l2cap" ? "L2CAP" : "GATT")
-            return String(localized: "Connected over \(name)")
+        case .connected(let t): String(localized: "Connected over \(Self.transportName(t))")
         case .connecting, .handshaking: String(localized: "Connecting…")
         case .searching: model.isPaired ? String(localized: "Searching for Android phone…") : String(localized: "Not paired")
         case .poweredOff: String(localized: "Bluetooth is off")
@@ -317,12 +316,18 @@ struct LinkView: View {
         case .unpaired: String(localized: "Not paired")
         }
     }
+
+    private static func transportName(_ t: String) -> String {
+        t == "relay" ? String(localized: "Relay") : t == "l2cap" ? "L2CAP" : "GATT"
+    }
 }
 
 private struct RelaySettingsSection: View {
     @Environment(\.appModel) private var model
 
-    var body: some View {
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    @ViewBuilder private var bodyContent: some View {
         Section {
             LabeledContent("Relay connection", value: model.relaySocketConnected
                 ? String(localized: "Connected") : String(localized: "Not connected"))
@@ -336,7 +341,7 @@ private struct RelaySettingsSection: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .accessibilityIdentifier("link.relay.barkDevice")
-            if !model.barkDeviceKey.isEmpty && !RelayExtension.isValidDeviceKey(model.barkDeviceKey) {
+            if !model.barkDeviceKey.isEmpty && RelayExtension.deviceKey(from: model.barkDeviceKey) == nil {
                 Text("Use 1–64 letters, numbers, hyphens, or underscores.")
                     .font(.footnote)
                     .foregroundStyle(.red)
@@ -352,7 +357,11 @@ private struct RelaySettingsSection: View {
                     .textSelection(.enabled)
                     .environment(\.layoutDirection, .leftToRight)
                 Button("Copy") {
-                    UIPasteboard.general.string = model.barkEncryptionKey
+                    let key = model.barkEncryptionKey
+                    UIPasteboard.general.setItems(
+                        [[UTType.plainText.identifier: key]],
+                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)]
+                    )
                     model.flash(String(localized: "Copied"))
                 }
                 .disabled(model.barkEncryptionKey.isEmpty)
@@ -368,7 +377,7 @@ private struct RelaySettingsSection: View {
                 if model.relayBarkPending { ProgressView() } else { Text("Send to Android phone") }
             }
             .disabled(!model.linkState.isConnected || model.relayBarkPending
-                      || !RelayExtension.isValidDeviceKey(model.barkDeviceKey)
+                      || RelayExtension.deviceKey(from: model.barkDeviceKey) == nil
                       || !RelayExtension.isValidEncryptionKey(model.barkEncryptionKey))
             .accessibilityIdentifier("link.relay.sendBark")
             if let result = model.relayBarkResult {
@@ -410,9 +419,10 @@ private struct RelaySettingsSection: View {
         case "bad_device": return String(localized: "The Bark device key is invalid.")
         case "bad_key": return String(localized: "The Bark encryption key is invalid.")
         case "not_connected": return String(localized: "The Android phone is not connected.")
+        case "unsupported": return String(localized: "Update Tether on the Android phone.")
         case "link_disconnected": return String(localized: "The link closed before the Android phone replied.")
         case "not_configured": return String(localized: "Configure Bark on the Android phone first.")
-        case "timeout": return String(localized: "The Bark test push timed out.")
+        case "timeout": return String(localized: "The Android phone did not answer in time.")
         case "dry": return String(localized: "Test push is unavailable in dry mode.")
         default: return String(localized: "Error from Android phone: \(code)")
         }

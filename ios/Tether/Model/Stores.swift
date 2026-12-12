@@ -113,13 +113,20 @@ extension BarkKeyStorage {
     func getOrCreateBarkEncryptionKey() -> String? {
         if let existing = barkEncryptionKey { return existing }
         let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
-        var bytes = [UInt8](repeating: 0, count: 32)
-        let status = bytes.withUnsafeMutableBytes { buffer -> OSStatus in
-            guard let baseAddress = buffer.baseAddress else { return errSecParam }
-            return SecRandomCopyBytes(kSecRandomDefault, buffer.count, baseAddress)
+        var characters: [Character] = []
+        characters.reserveCapacity(32)
+        while characters.count < 32 {
+            var bytes = [UInt8](repeating: 0, count: 32 - characters.count)
+            let status = bytes.withUnsafeMutableBytes { buffer -> OSStatus in
+                guard let baseAddress = buffer.baseAddress else { return errSecParam }
+                return SecRandomCopyBytes(kSecRandomDefault, buffer.count, baseAddress)
+            }
+            guard status == errSecSuccess else { return nil }
+            for byte in bytes where byte < 248 && characters.count < 32 {
+                characters.append(alphabet[Int(byte) % alphabet.count])
+            }
         }
-        guard status == errSecSuccess else { return nil }
-        let key = String(bytes.map { alphabet[Int($0) % alphabet.count] })
+        let key = String(characters)
         barkEncryptionKey = key
         return key
     }

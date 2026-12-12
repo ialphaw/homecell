@@ -238,8 +238,7 @@ final class AppModel {
     }
 
     func setBarkDeviceKey(_ input: String) {
-        barkDeviceKey = RelayExtension.deviceKey(from: input) ?? input
-        (identity as? BarkKeyStorage)?.barkDeviceKey = barkDeviceKey.isEmpty ? nil : barkDeviceKey
+        barkDeviceKey = input
         relayBarkResult = nil
     }
 
@@ -252,6 +251,10 @@ final class AppModel {
 
     func sendBarkConfiguration() {
         guard !relayBarkPending else { return }
+        guard linkState.isConnected else {
+            relayBarkResult = RelayExtension.BarkResult(ok: false, error: "not_connected")
+            return
+        }
         guard let device = RelayExtension.deviceKey(from: barkDeviceKey) else {
             relayBarkResult = RelayExtension.BarkResult(ok: false, error: "bad_device")
             return
@@ -260,8 +263,10 @@ final class AppModel {
             relayBarkResult = RelayExtension.BarkResult(ok: false, error: "bad_key")
             return
         }
+        barkDeviceKey = device
+        (identity as? BarkKeyStorage)?.barkDeviceKey = device
         guard let session = extensions.session(for: relayExtension) else {
-            relayBarkResult = RelayExtension.BarkResult(ok: false, error: "not_connected")
+            relayBarkResult = RelayExtension.BarkResult(ok: false, error: "unsupported")
             return
         }
         relayBarkResult = nil
@@ -274,8 +279,12 @@ final class AppModel {
 
     func sendTestPush() {
         guard !relayTestPending else { return }
-        guard let session = extensions.session(for: relayExtension) else {
+        guard linkState.isConnected else {
             relayTestResult = RelayExtension.TestPushResult(sent: false, status: 0, error: "not_connected")
+            return
+        }
+        guard let session = extensions.session(for: relayExtension) else {
+            relayTestResult = RelayExtension.TestPushResult(sent: false, status: 0, error: "unsupported")
             return
         }
         relayTestResult = nil

@@ -47,14 +47,23 @@ public final class RelayExtension: TetherExtension {
 
     private enum Request { case bark, test }
     private var pending: [Int: Request] = [:]
+    private var timeoutItems: [Int: DispatchWorkItem] = [:]
+    private let timeoutSeconds: TimeInterval
 
-    public init() {}
+    public static let defaultTimeoutSeconds: TimeInterval = 15
+
+    public init() { timeoutSeconds = Self.defaultTimeoutSeconds }
+
+    init(timeoutSeconds: TimeInterval) { self.timeoutSeconds = timeoutSeconds }
 
     /// Send Bark's device key and AES key to the Android phone; the reply arrives through `onBarkResult`.
     @discardableResult
     public func sendBarkConfiguration(_ session: ExtensionSession, device: String, key: String) -> Int? {
         let id = session.request(Self.barkType, BarkRequest(device: device, key: key))
-        if let id { pending[id] = .bark }
+        if let id {
+            pending[id] = .bark
+            scheduleTimeout(for: id)
+        }
         return id
     }
 
@@ -62,35 +71,59 @@ public final class RelayExtension: TetherExtension {
     @discardableResult
     public func sendTestPush(_ session: ExtensionSession) -> Int? {
         let id = session.request(Self.testType, Empty())
-        if let id { pending[id] = .test }
+        if let id {
+            pending[id] = .test
+            scheduleTimeout(for: id)
+        }
         return id
     }
 
     public func linkChanged(_ session: ExtensionSession, up: Bool) {
         guard !up else { return }
-        let requests = Array(pending.values)
+        let requests = Array(pending)
         pending.removeAll()
-        for request in requests { fail(request, error: "link_disconnected") }
+        for (id, request) in requests {
+            timeoutItems.removeValue(forKey: id)?.cancel()
+            fail(request, error: "link_disconnected")
+        }
     }
 
     public func received(_ message: ExtensionMessage, on session: ExtensionSession) throws {
         guard let re = message.re, let request = pending.removeValue(forKey: re) else { return }
-        if message.t == MsgType.error {
-            let error = try message.body(ErrorBody.self)
-            fail(request, error: error.code ?? error.msg)
-            return
-        }
+        timeoutItems.removeValue(forKey: re)?.cancel()
+        do {
+            if message.t == MsgType.error {
+                let error = try message.body(ErrorBody.self)
+                fail(request, error: error.code ?? error.msg)
+                return
+            }
 
-        switch request {
-        case .bark:
-            guard message.t == Self.barkType else { throw ExtensionError.invalid("unexpected Bark reply type") }
-            let reply = try message.body(BarkReply.self)
-            onBarkResult?(BarkResult(ok: reply.ok, error: reply.error))
-        case .test:
-            guard message.t == Self.testType else { throw ExtensionError.invalid("unexpected test-push reply type") }
-            let reply = try message.body(TestPushReply.self)
-            onTestPushResult?(TestPushResult(sent: reply.sent, status: reply.status, error: reply.error))
+            switch request {
+            case .bark:
+                guard message.t == Self.barkType else { throw ExtensionError.invalid("unexpected Bark reply type") }
+                let reply = try message.body(BarkReply.self)
+                onBarkResult?(BarkResult(ok: reply.ok, error: reply.error))
+            case .test:
+                guard message.t == Self.testType else { throw ExtensionError.invalid("unexpected test-push reply type") }
+                let reply = try message.body(TestPushReply.self)
+                onTestPushResult?(TestPushResult(sent: reply.sent, status: reply.status, error: reply.error))
+            }
+        } catch {
+            fail(request, error: "bad_reply")
+            throw error
         }
+    }
+
+    private func scheduleTimeout(for id: Int) {
+        let item = DispatchWorkItem { [weak self] in self?.timedOut(id) }
+        timeoutItems[id] = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds, execute: item)
+    }
+
+    private func timedOut(_ id: Int) {
+        guard let request = pending.removeValue(forKey: id) else { return }
+        timeoutItems[id] = nil
+        fail(request, error: "timeout")
     }
 
     /// A Bark dashboard URL can be pasted as-is; only its first path component is the device key.
