@@ -3,11 +3,12 @@ import ContactsUI
 import SwiftUI
 
 struct AppleContactEditor: UIViewControllerRepresentable {
+    @Environment(\.dismiss) private var dismiss
     let identifier: String?
 
     init(identifier: String?) { self.identifier = identifier }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(dismiss: dismiss) }
 
     func makeUIViewController(context: Context) -> UINavigationController {
         let root: UIViewController
@@ -20,7 +21,7 @@ struct AppleContactEditor: UIViewControllerRepresentable {
                 let editor = CNContactViewController(for: contact)
                 editor.allowsEditing = true
                 editor.allowsActions = false
-                editor.navigationItem.rightBarButtonItem = doneButton(for: context.coordinator)
+                editor.navigationItem.leftBarButtonItem = doneButton(for: context.coordinator)
                 editor.delegate = context.coordinator
                 root = editor
             } catch {
@@ -35,9 +36,7 @@ struct AppleContactEditor: UIViewControllerRepresentable {
             root = editor
         }
 
-        let navigationController = UINavigationController(rootViewController: root)
-        context.coordinator.navigationController = navigationController
-        return navigationController
+        return UINavigationController(rootViewController: root)
     }
 
     func updateUIViewController(_ navigationController: UINavigationController, context: Context) {}
@@ -47,9 +46,11 @@ struct AppleContactEditor: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, CNContactViewControllerDelegate {
-        weak var navigationController: UINavigationController?
+        private let dismiss: DismissAction
 
-        @objc func close() { navigationController?.dismiss(animated: true) }
+        init(dismiss: DismissAction) { self.dismiss = dismiss }
+
+        @objc func close() { dismiss() }
 
         func contactViewController(_ viewController: CNContactViewController, didCompleteWith contact: CNContact?) {
             close()

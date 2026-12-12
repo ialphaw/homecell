@@ -130,12 +130,16 @@ struct FavouriteRow: View {
     }
 }
 
+private struct PhoneContactEditTarget: Identifiable {
+    let id: String
+}
+
 struct ContactDetailView: View {
     @Environment(\.appModel) private var model
     /// The contact as it was when the row was tapped; the live copy follows edits and re-syncs.
     let original: Contact
     @State private var editing = false
-    @State private var phoneContactToEdit: String?
+    @State private var phoneContactToEdit: PhoneContactEditTarget?
     @State private var confirmBlock = false
 
     init(contact: Contact) { original = contact }
@@ -212,20 +216,20 @@ struct ContactDetailView: View {
                 Button("Edit") {
                     if model.contactsSource == .iphone {
                         guard let identifier = model.phoneContactIdentifier(for: contact.id) else { return }
-                        phoneContactToEdit = identifier
+                        phoneContactToEdit = PhoneContactEditTarget(id: identifier)
+                    } else {
+                        editing = true
                     }
-                    editing = true
                 }
                 .disabled(model.contactsSource == .android && !model.linkState.isConnected)
                 .accessibilityIdentifier("contact.edit")
             }
         }
+        .sheet(item: $phoneContactToEdit) { target in
+            AppleContactEditor(identifier: target.id)
+        }
         .sheet(isPresented: $editing) {
-            if model.contactsSource == .iphone {
-                if let phoneContactToEdit { AppleContactEditor(identifier: phoneContactToEdit) }
-            } else {
-                EditContactView(contact: contact).environment(\.appModel, AppModel.shared).environment(\.router, Router.shared)
-            }
+            EditContactView(contact: contact).environment(\.appModel, AppModel.shared).environment(\.router, Router.shared)
         }
     }
 

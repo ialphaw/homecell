@@ -31,7 +31,7 @@
 		603FD7C492722E6BCC58DF92 /* TetherApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59E78B07440A9F776F7720DC /* TetherApp.swift */; };
 		69CEAB8F7836904B56C3BB0E /* AppModelSendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35F2F4D12A4EAF7E4687F6A /* AppModelSendTests.swift */; };
 		72E7279AAA55BC9E45970073 /* UssdSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BF22F6119563FB27D2F0AB3 /* UssdSheet.swift */; };
-		7F80F6F7B995A7132B55C8C /* ContactsMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08F9DE6DDF4803E0DBC2B344 /* ContactsMirror.swift */; };
+		7F80F6F7B995A7132B55C48C /* ContactsMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08F9DE6DDF4803E0DBC2B344 /* ContactsMirror.swift */; };
 		80B7DB43303341AEBE3014DD /* PhoneContacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1AB08BDEA774D0C94E7395C /* PhoneContacts.swift */; };
 		7F9D8B9D78E0ED4BCFBF9DEA /* Reactions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E803D30C4167643F5945FF0 /* Reactions.swift */; };
 		8009E209E2566B61BF35CADE /* CallSim.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F9D8460A3567B375CDCF227 /* CallSim.swift */; };
@@ -563,7 +563,7 @@
 				B9853EADCD53C98552D98574 /* ContactImport.swift in Sources */,
 				B43EEAABA2CB60002C73B091 /* ContactImportView.swift in Sources */,
 				78EDF19E41054E478A098F96 /* AppleContactEditor.swift in Sources */,
-				7F80F6F7B995A7132B55C8C /* ContactsMirror.swift in Sources */,
+				7F80F6F7B995A7132B55C48C /* ContactsMirror.swift in Sources */,
 				80B7DB43303341AEBE3014DD /* PhoneContacts.swift in Sources */,
 				C22F6862E55A15AB8541D008 /* ContactsViews.swift in Sources */,
 				BF683EE7C0251D5E5FFFDA52 /* DemoData.swift in Sources */,
