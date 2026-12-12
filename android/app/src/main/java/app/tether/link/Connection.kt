@@ -10,10 +10,12 @@ import app.tether.core.PeripheralHandshake
 import app.tether.core.Proto
 import app.tether.core.Record
 import app.tether.core.RecordReader
+import app.tether.core.RtcAudioCipher
 import app.tether.core.SecureSession
 import app.tether.core.SessionException
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 interface ConnectionListener {
     /** False while another (test) session holds the link exclusively: the peer is told to retry. */
@@ -40,6 +42,35 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
     private var pendingStatic: ByteArray? = null
     private var pairing = false
     @Volatile var session: SecureSession? = null; private set
+    @Volatile var audioSidePath: ((ByteArray) -> Boolean)? = null
+    private var rtcCipherSession: SecureSession? = null
+    private var rtcCipherValue: RtcAudioCipher? = null
+    private val relayAudioTxCount = AtomicLong()
+    private val relayAudioRxCount = AtomicLong()
+    val relayAudioTx: Long get() = relayAudioTxCount.get()
+    val relayAudioRx: Long get() = relayAudioRxCount.get()
+
+    /** Returns the RTC cipher shared by every PeerConnection in this link session. */
+    fun rtcAudioCipher(): RtcAudioCipher? = synchronized(this) {
+        val current = session
+        if (current == null) {
+            rtcCipherSession = null
+            rtcCipherValue = null
+            null
+        } else {
+            if (rtcCipherSession !== current) {
+                rtcCipherSession = current
+                rtcCipherValue = current.rtcAudioCipher()
+            }
+            rtcCipherValue
+        }
+    }
+
+    fun resetAudioPathStats() {
+        relayAudioTxCount.set(0)
+        relayAudioRxCount.set(0)
+    }
+
     /** Normal lane (sync pages, status…) and priority lane (handshake, call events, audio). */
     private val queue = LinkedBlockingDeque<Item>()
     private val prio = LinkedBlockingDeque<Item>()
@@ -104,6 +135,7 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
     /** Audio is dropped when the link is backed up (> 60 ms old at send time). */
     fun sendAudio(frame: ByteArray) {
         if (state != State.UP) return
+        if (transport.label == "relay" && audioSidePath?.invoke(frame) == true) return
         // Never let audio pile up: drop the oldest audio frame (it is the stalest), never a call event or record.
         if (prio.size > 25) prio.firstOrNull { it.audio }?.let { if (prio.remove(it)) audioDelay.droppedOverflow() }
         prio.put(Item(Proto.CH_AUDIO, frame, true))
@@ -128,7 +160,10 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
                 transport.write(s.seal(it.channel, it.payload).encoded())
                 // Start the pause after the call state goes out, even if a slow record held up the ring.
                 if (it.pauseBulkAfter) bulkPausedUntil = SystemClock.elapsedRealtime() + CALL_SETUP_BULK_PAUSE_MS
-                if (it.audio) audioDelay.written((System.nanoTime() - it.atNs) / 1e6)
+                if (it.audio) {
+                    audioDelay.written((System.nanoTime() - it.atNs) / 1e6)
+                    if (transport.label == "relay") relayAudioTxCount.incrementAndGet()
+                }
             }
         } catch (e: Exception) {
             close("write failed: ${e.message}")
@@ -209,9 +244,17 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
     private fun dispatch(ch: Int, payload: ByteArray) {
         when (ch) {
             Proto.CH_CONTROL -> listener.onMessage(this, Message.parse(payload))
-            Proto.CH_AUDIO -> listener.onAudio(this, payload)
+            Proto.CH_AUDIO -> {
+                if (transport.label == "relay") relayAudioRxCount.incrementAndGet()
+                listener.onAudio(this, payload)
+            }
             else -> Log.w(TAG, "unknown channel $ch")
         }
+    }
+
+    /** Delivers authenticated RTC audio under the same connection monitor as decrypted relay records. */
+    fun deliverSideAudio(payload: ByteArray) = synchronized(this) {
+        if (state == State.UP) listener.onAudio(this, payload)
     }
 
     private fun handle(r: Record) {
@@ -276,6 +319,7 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
             if (state == State.CLOSED) return
             val wasUp = state == State.UP
             state = State.CLOSED
+            audioSidePath = null
             Log.i(TAG, "link closed (${transport.label}): $reason")
             val lasted = if (upAt > 0) " after ${(SystemClock.elapsedRealtime() - upAt) / 1000} s" else ""
             val dmg = if (damage.dropped > 0 || damage.lost > 0) " (${damage.dropped} damaged records dropped, ${damage.lost} never arrived)" else ""

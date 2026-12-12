@@ -44,6 +44,7 @@ import app.tether.helper.MicPath
 import app.tether.relay.RelayCallPushTracker
 import app.tether.relay.RelayPush
 import app.tether.relay.RelayTransport
+import app.tether.relay.RtcAudioPath
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -142,6 +143,24 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         for (e in phoneExtensions(app)) runCatching { register(e) }.onFailure { Log.e(TAG, "extension not registered", it) }
     }
     private val extLinks = ConcurrentHashMap<Connection, ExtensionLink>()
+    private val rtcAudioPaths = ConcurrentHashMap<Connection, RtcAudioPath>()
+
+    private fun rtcAudioPath(c: Connection): RtcAudioPath? {
+        if (c.transport.label != "relay") return null
+        return rtcAudioPaths.computeIfAbsent(c) { RtcAudioPath(app, c, app.relayStore, app.relayHttp) }
+    }
+
+    private fun closeRtcAudioPath(c: Connection, reason: String, terminal: Boolean = false) {
+        rtcAudioPaths[c]?.close(reason, terminal)
+        if (terminal) rtcAudioPaths.remove(c)
+    }
+
+    private fun audioPathSummary(c: Connection?): String {
+        val rtc = c?.let { rtcAudioPaths[it]?.stats() }
+        return "path=${rtc?.path ?: "relay"} rtc_tx=${rtc?.tx ?: 0} rtc_rx=${rtc?.rx ?: 0} " +
+            "relay_tx=${c?.relayAudioTx ?: 0} relay_rx=${c?.relayAudioRx ?: 0} " +
+            "rtc_switches=${rtc?.switches ?: 0} rtc_rejected=${rtc?.rejected ?: 0}"
+    }
 
     /** A connection as the extensions see it. Unsolicited extension messages follow the broadcast rules (test isolation). */
     private fun ext(c: Connection): ExtensionLink = extLinks.getOrPut(c) {
@@ -310,6 +329,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     }
 
     override fun onClosed(c: Connection) {
+        closeRtcAudioPath(c, "link closed", terminal = true)
         kindPending.remove(c)
         extLinks.remove(c)?.let(extensions::linkDown)
         lastClientSeen = SystemClock.elapsedRealtime()
@@ -341,6 +361,10 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     override fun onAudio(c: Connection, payload: ByteArray) { if (c === audio.target) audio.onUplink(payload) }
 
     override fun onMessage(c: Connection, m: Message) {
+        if (m.t == T.RTC) {
+            rtcAudioPath(c)?.onSignal(m)
+            return
+        }
         // A test client (dry transport) may only touch calls on Tether's own test line, never a real call.
         // Taking the audio (answer, take) or a self-test needs every live call to be on the test line.
         if (c.transport.dry && m.t in TestGuards.callControls) {
@@ -1179,7 +1203,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
                 (d?.let { "link queue %.1f ms avg %.0f ms max, %d late, %d overflow; ".format(it.avgMs, it.maxMs, it.late, it.overflow) } ?: "") +
                 "up %d frames (%d before the call's audio path opened), arrival jitter %.1f ms worst %.0f ms (%d long gaps), concealed %d".format(
                     upFrames, upEarly, upSpacing.jitterMs, upSpacing.worstMs, upSpacing.longGaps, upLost) +
-                (link?.let { "; $it" } ?: "")
+                (link?.let { "; $it" } ?: "") + "; " + audioPathSummary(c)
         }
 
         /** After the helper's own figures for the call came in (they follow its stop), tell the client and log both. */
@@ -1645,6 +1669,8 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             uplinkMuted = false
             injectOpen = null; uplinkTold = null
             resetStats()
+            c.resetAudioPathStats()
+            rtcAudioPaths[c]?.resetStats()
             helper.onDown = { pcm ->
                 val cc = target
                 val kk = codec
@@ -1690,11 +1716,16 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             val oldCodec = codec
             target = c
             codec = k
+            c.resetAudioPathStats()
+            rtcAudioPaths[c]?.resetStats()
             seq = 0
             lastUpSeq = -1
             uplinkMuted = false
             oldCodec?.release()
-            old?.takeIf { it !== c }?.sendUrgent(Message(T.AUDIO_STOP))   // the same link (a new codec): only the new start
+            old?.takeIf { it !== c }?.let {
+                closeRtcAudioPath(it, "audio.stop")
+                it.sendUrgent(Message(T.AUDIO_STOP))
+            }   // the same link (a new codec): only the new start
             // The same phone back on a new link keeps its fast interval: no slow-down request in between (issue #13).
             old?.takeIf { it.transport.address != c.transport.address }?.let { LinkService.running?.peripheral?.tune(it.transport.address, high = false) }
             c.sendUrgent(startMessage(k))
@@ -1741,6 +1772,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             val t = target
             lastTiming = timingSummary(t)
             reportStats(t, lastTiming, statsBefore)
+            t?.let { closeRtcAudioPath(it, "audio.stop") }
             if (sendStop) t?.sendUrgent(Message(T.AUDIO_STOP))
             codec?.release()
             codec = null

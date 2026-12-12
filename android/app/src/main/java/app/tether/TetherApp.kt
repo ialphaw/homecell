@@ -28,6 +28,8 @@ class TetherApp : Application() {
     lateinit var lists: app.tether.data.Lists; private set
     lateinit var hub: Hub; private set
     lateinit var relay: RelayClient; private set
+    internal lateinit var relayStore: RelayStore; private set
+    internal lateinit var relayHttp: OkHttpClient; private set
     /** Texts a client scheduled, sent from here at their time (also without a client). */
     lateinit var scheduled: app.tether.data.ScheduledSms; private set
     val prefs by lazy { getSharedPreferences("app", Context.MODE_PRIVATE) }
@@ -42,8 +44,8 @@ class TetherApp : Application() {
         lists = app.tether.data.Lists(this)
         CallRegistry.app = this
         val mainHandler = Handler(Looper.getMainLooper())
-        val relayStore = RelayStore(this)
-        val relayHttp = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build()
+        relayStore = RelayStore(this)
+        relayHttp = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build()
         val routeTest = RouteTestResponder(
             applicationContext,
             relayStore,
