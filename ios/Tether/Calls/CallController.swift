@@ -1,5 +1,5 @@
 import AVFoundation
-import CallKit
+@preconcurrency import CallKit
 import Foundation
 @_spi(TetherApp) import TetherCore
 import UIKit
@@ -296,7 +296,7 @@ final class CallController: NSObject {
         lastState[c.cid] = c.isEnded ? nil : c.state
         noteRingback(c)
         let handle = CXHandle(type: .phoneNumber, value: c.num)
-        let name = model.name(for: c.num) ?? c.name
+        let name = model.name(for: c.num) ?? (model.useAndroidNames ? c.name : nil)
 
         if c.isEnded { remote[c.cid] = nil }
         if !c.isEnded && c.isElsewhere {
@@ -511,7 +511,7 @@ final class CallController: NSObject {
 
     private func nextScreen() -> CallScreen? {
         guard let (uuid, _) = cids.first, let c = info[uuid] else { return nil }
-        var s = CallScreen(uuid: uuid, number: c.num, name: model.name(for: c.num) ?? c.name, state: c.state,
+        var s = CallScreen(uuid: uuid, number: c.num, name: model.name(for: c.num) ?? (model.useAndroidNames ? c.name : nil), state: c.state,
                            incoming: c.isIncoming, sub: c.sub)
         s.held = c.state == "holding"
         if c.state == "active" { s.connectedAt = c.since.map { Date(millis: $0) } ?? Date() }
@@ -524,7 +524,7 @@ final class CallController: NSObject {
         var s = model.callScreen?.uuid == uuid ? model.callScreen! :
             CallScreen(uuid: uuid, number: c.num, name: nil, state: c.state, incoming: c.isIncoming, sub: c.sub)
         s.number = c.num
-        s.name = model.name(for: c.num) ?? c.name
+        s.name = model.name(for: c.num) ?? (model.useAndroidNames ? c.name : nil)
         s.state = c.state
         s.sub = c.sub
         s.held = c.state == "holding"

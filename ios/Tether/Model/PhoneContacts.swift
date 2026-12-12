@@ -3,6 +3,10 @@ import Foundation
 import Perception
 import TetherCore
 
+private final class ContactStoreBox: @unchecked Sendable {
+    let value = CNContactStore()
+}
+
 @MainActor @Perceptible
 final class PhoneContacts {
     enum Access: Equatable {
@@ -15,8 +19,9 @@ final class PhoneContacts {
     private(set) var identifiers: [Int64: String] = [:]
     private(set) var access: Access = .unknown
 
-    @PerceptionIgnored private lazy var store = CNContactStore()
+    @PerceptionIgnored private var store: ContactStoreBox?
     @PerceptionIgnored private var changeObserver: NSObjectProtocol?
+    @PerceptionIgnored private var changeReloadTask: Task<Void, Never>?
     @PerceptionIgnored private var loadGeneration = 0
     @PerceptionIgnored private var accessRequestPending = false
     @PerceptionIgnored var onReload: (() -> Void)?
@@ -28,7 +33,7 @@ final class PhoneContacts {
             object: nil,
             queue: nil
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.onReload?() }
+            Task { @MainActor [weak self] in self?.scheduleChangeReload() }
         }
     }
 
@@ -43,7 +48,14 @@ final class PhoneContacts {
         case .unknown:
             guard !accessRequestPending else { return }
             accessRequestPending = true
-            store.requestAccess(for: .contacts) { [weak self] granted, _ in
+            let contactStore: ContactStoreBox
+            if let store {
+                contactStore = store
+            } else {
+                contactStore = ContactStoreBox()
+                store = contactStore
+            }
+            contactStore.value.requestAccess(for: .contacts) { [weak self] granted, _ in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.accessRequestPending = false
@@ -64,8 +76,14 @@ final class PhoneContacts {
 
         loadGeneration += 1
         let generation = loadGeneration
-        let favourites = Set(UserDefaults.standard.stringArray(forKey: Self.favouritesKey) ?? [])
-        let loading = Task.detached(priority: .userInitiated) { () throws -> (contacts: [Contact], identifiers: [Int64: String]) in
+        let contactStore: ContactStoreBox
+        if let store {
+            contactStore = store
+        } else {
+            contactStore = ContactStoreBox()
+            store = contactStore
+        }
+        let loading = Task.detached(priority: .userInitiated) { [contactStore] () throws -> (contacts: [Contact], identifiers: [Int64: String]) in
             let keys: [CNKeyDescriptor] = [
                 CNContactIdentifierKey as CNKeyDescriptor,
                 CNContactGivenNameKey as CNKeyDescriptor,
@@ -77,11 +95,10 @@ final class PhoneContacts {
                 CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
             ]
             let request = CNContactFetchRequest(keysToFetch: keys)
-            let store = CNContactStore()
             var contacts: [Contact] = []
             var identifiers: [Int64: String] = [:]
 
-            try store.enumerateContacts(with: request) { contact, _ in
+            try contactStore.value.enumerateContacts(with: request) { contact, _ in
                 let phones = contact.phoneNumbers.compactMap { labeled in
                     let phone = ContactImport.phone(labeled.value.stringValue, label: labeled.label)
                     return phone.n.isEmpty ? nil : phone
@@ -90,10 +107,12 @@ final class PhoneContacts {
                 guard !phones.isEmpty || !emails.isEmpty else { return }
 
                 let formattedName = CNContactFormatter.string(from: contact, style: .fullName)
-                let name = formattedName.flatMap { $0.isEmpty ? nil : $0 }
-                    ?? (contact.organizationName.isEmpty ? nil : contact.organizationName)
-                    ?? phones.first?.n
-                    ?? ""
+                let name = [
+                    formattedName ?? "",
+                    contact.organizationName,
+                    phones.first?.n ?? "",
+                    emails.first ?? "",
+                ].first { !$0.isEmpty } ?? ""
                 let id = PhoneContactID.make(contact.identifier)
                 identifiers[id] = contact.identifier
                 contacts.append(Contact(
@@ -101,8 +120,7 @@ final class PhoneContacts {
                     name: name,
                     phones: phones,
                     emails: emails,
-                    photo: contact.thumbnailImageData?.base64EncodedString(),
-                    starred: favourites.contains(contact.identifier)
+                    photo: contact.thumbnailImageData?.base64EncodedString()
                 ))
             }
             contacts.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -113,7 +131,13 @@ final class PhoneContacts {
             do {
                 let loaded = try await loading.value
                 guard let self, self.loadGeneration == generation else { return }
-                self.list = loaded.contacts
+                let favourites = Set(UserDefaults.standard.stringArray(forKey: Self.favouritesKey) ?? [])
+                var contacts = loaded.contacts
+                for index in contacts.indices {
+                    let identifier = loaded.identifiers[contacts[index].id]
+                    contacts[index].starred = identifier.map { favourites.contains($0) } ?? false
+                }
+                self.list = contacts
                 self.identifiers = loaded.identifiers
                 self.onContactsChanged?()
             } catch {
@@ -138,6 +162,15 @@ final class PhoneContacts {
         identifiers = [:]
         onContactsChanged?()
     }
+    private func scheduleChangeReload() {
+        changeReloadTask?.cancel()
+        changeReloadTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            self?.onReload?()
+        }
+    }
+
 
     private static func access(for status: CNAuthorizationStatus) -> Access {
         if #available(iOS 18, *), status == .limited { return .granted }
