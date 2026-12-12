@@ -31,4 +31,10 @@ final class RelayFramesTests: XCTestCase {
             XCTAssertEqual(RelayFrames.backoffSeconds(forAttempt: attempt), expected, "attempt \(attempt)")
         }
     }
+    func testHandshakeRejectRetryDelays() {
+        XCTAssertEqual(RelayFrames.rejectRetryDelay(forReason: 2), 60)
+        XCTAssertEqual(RelayFrames.rejectRetryDelay(forReason: 4), 5)
+        XCTAssertNil(RelayFrames.rejectRetryDelay(forReason: 1))
+        XCTAssertNil(RelayFrames.rejectRetryDelay(forReason: 3))
+    }
 }

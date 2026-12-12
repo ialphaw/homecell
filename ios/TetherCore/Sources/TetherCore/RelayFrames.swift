@@ -34,4 +34,12 @@ enum RelayFrames {
         guard attempt < 5 else { return 30 }
         return TimeInterval(1 << attempt)
     }
+
+    static func rejectRetryDelay(forReason reason: Int) -> TimeInterval? {
+        switch reason {
+        case 2: return 60
+        case 4: return 5
+        default: return nil
+        }
+    }
 }

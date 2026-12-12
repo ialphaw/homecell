@@ -127,7 +127,8 @@ public final class TetherLink: NSObject {
         self.store = store
         self.queue = queue
         super.init()
-        var opts: [String: Any] = [CBCentralManagerOptionShowPowerAlertKey: true]
+        var opts: [String: Any] = [:]
+        if store.relay == nil { opts[CBCentralManagerOptionShowPowerAlertKey] = true }
         #if os(iOS)
         if let restoreID { opts[CBCentralManagerOptionRestoreIdentifierKey] = restoreID }
         #endif
@@ -135,6 +136,10 @@ public final class TetherLink: NSObject {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             self.queue.async { [weak self] in self?.relayPathDidChange(path) }
+        }
+        queue.async { [weak self] in
+            guard let self, self.store.relay != nil else { return }
+            self.startIfReady()
         }
     }
 
@@ -370,7 +375,10 @@ public final class TetherLink: NSObject {
     private func failAndRetry(_ reason: String) {
         delegate?.link(self, didFail: reason)
         if store.relay != nil {
-            reconnectRelayImmediately(reason)
+            cancelRelaySocket()
+            resetSession(reason: reason)
+            state = isPaired ? .searching : .unpaired
+            scheduleRelayReconnect()
             return
         }
         // The session ended but the Bluetooth connection is still up (the Android phone closed the channel, a stalled
@@ -455,12 +463,26 @@ public final class TetherLink: NSObject {
         queue.asyncAfter(deadline: .now() + 12, execute: item)
     }
 
+    /// A relay HELLO or finish that remains unanswered is retried rather than left handshaking indefinitely.
+    private func armRelaySetupWatchdog() {
+        setupWatchdog?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.transport == "relay", self.handshake != nil,
+                  !self.state.isConnected else { return }
+            self.failAndRetry("relay handshake setup timed out")
+        }
+        setupWatchdog = item
+        queue.asyncAfter(deadline: .now() + 12, execute: item)
+    }
+
     /// A pairing attempt the phones refused: stop it and say so.
     private func pairingExpired() {
         pairingRejectTimer?.cancel(); pairingRejectTimer = nil
         delegate?.link(self, didFail: "Pairing code expired. Show a new one on the Android phone.")
         pairing = nil
         store.peerKey = nil
+        cancelRelaySocket()
+        store.relay = nil
         disconnect(reason: "pairing rejected")
         central.stopScan()
         state = .unpaired
@@ -504,6 +526,7 @@ public final class TetherLink: NSObject {
         let hs = CentralHandshake(staticKey: store.staticKey(), peerStatic: peerKey, token: pairing?.token)
         handshake = hs
         state = .handshaking
+        if name == "relay" { armRelaySetupWatchdog() }
         write(hs.hello().encoded())
     }
 
@@ -580,14 +603,24 @@ public final class TetherLink: NSObject {
                     // The Android phone does not (currently) accept this iPhone. Keep our keys – the Android phone may only be
                     // busy with a test or restoring – but back off instead of retrying every 2 s.
                     delegate?.link(self, didFail: "The Android phone does not recognise this iPhone. If you unpaired it there, pair again.")
-                    disconnect(reason: "rejected 2")
-                    state = .searching   // waiting to retry, not still handshaking
-                    scheduleRetry(after: 60)
+                    if transport == "relay",
+                       let delay = RelayFrames.rejectRetryDelay(forReason: Int(reason)) {
+                        retryRelayAfterHandshakeReject(reason: "rejected 2", after: delay)
+                    } else {
+                        disconnect(reason: "rejected 2")
+                        state = .searching   // waiting to retry, not still handshaking
+                        scheduleRetry(after: 60)
+                    }
                     return
                 case 4:
-                    disconnect(reason: "peripheral busy")
-                    state = .searching   // waiting to retry, not still handshaking
-                    scheduleRetry(after: 5)
+                    if transport == "relay",
+                       let delay = RelayFrames.rejectRetryDelay(forReason: Int(reason)) {
+                        retryRelayAfterHandshakeReject(reason: "peripheral busy", after: delay)
+                    } else {
+                        disconnect(reason: "peripheral busy")
+                        state = .searching   // waiting to retry, not still handshaking
+                        scheduleRetry(after: 5)
+                    }
                     return
                 default:
                     break
@@ -612,6 +645,7 @@ public final class TetherLink: NSObject {
             if let p = peripheral { store.peripheralID = p.identifier }
             if transport != "relay" { central.stopScan() }
             state = .connected(transport: transport)
+            if transport == "relay" { relayRetryAttempt = 0 }
             sessionSince = Date()
             restartsOnOpenConnection = 0
             log("session up over \(transport)")
@@ -669,7 +703,7 @@ public final class TetherLink: NSObject {
     }
 
     private func handleRelayText(_ text: String) {
-        guard store.relay != nil else { return }
+        guard store.relay != nil, isPaired else { return }
         switch RelayFrames.parse(text) {
         case .peer(up: true):
             if session != nil || handshake != nil { resetSession(reason: "relay peer restarted") }
@@ -706,7 +740,9 @@ public final class TetherLink: NSObject {
         if relayAppIsActive { startRelayForegroundTimer() }
         socket.resume()
         receiveRelayMessage(from: socket, generation: generation)
-        sendRelayText(RelayFrames.foregroundFrame, to: socket, generation: generation)
+        if relayAppIsActive {
+            sendRelayText(RelayFrames.foregroundFrame, to: socket, generation: generation)
+        }
     }
 
     private func receiveRelayMessage(from socket: URLSessionWebSocketTask, generation: UInt64) {
@@ -718,12 +754,10 @@ public final class TetherLink: NSObject {
                 case .success(.string(let text)):
                     self.lastReceivedAt = Date()
                     self.relaySocketOpen = true
-                    self.relayRetryAttempt = 0
                     self.handleRelayText(text)
                 case .success(.data(let data)):
                     self.lastReceivedAt = Date()
                     self.relaySocketOpen = true
-                    self.relayRetryAttempt = 0
                     self.received(data)
                 case .failure(let error):
                     self.relaySocketEnded(socket, generation: generation,
@@ -750,7 +784,6 @@ public final class TetherLink: NSObject {
                                           reason: "relay send failed: \(error.localizedDescription)")
                 } else {
                     self.relaySocketOpen = true
-                    self.relayRetryAttempt = 0
                 }
             }
         }
@@ -768,7 +801,6 @@ public final class TetherLink: NSObject {
                                           reason: "relay send failed: \(error.localizedDescription)")
                 } else {
                     self.relaySocketOpen = true
-                    self.relayRetryAttempt = 0
                 }
             }
         }
@@ -789,6 +821,13 @@ public final class TetherLink: NSObject {
         oldSocket?.cancel(with: .goingAway, reason: nil)
     }
 
+    private func retryRelayAfterHandshakeReject(reason: String, after delay: TimeInterval) {
+        cancelRelaySocket()
+        resetSession(reason: reason)
+        state = isPaired ? .searching : .unpaired
+        scheduleRelayReconnect(after: delay)
+    }
+
     private func relaySocketEnded(_ socket: URLSessionWebSocketTask, generation: UInt64, reason: String) {
         guard isCurrentRelaySocket(socket, generation: generation) else { return }
         relaySocket = nil
@@ -803,10 +842,15 @@ public final class TetherLink: NSObject {
         scheduleRelayReconnect()
     }
 
-    private func scheduleRelayReconnect() {
+    private func scheduleRelayReconnect(after fixedDelay: TimeInterval? = nil) {
         guard store.relay != nil, isPaired else { return }
-        let delay = RelayFrames.backoffSeconds(forAttempt: relayRetryAttempt)
-        relayRetryAttempt += 1
+        let delay: TimeInterval
+        if let fixedDelay {
+            delay = fixedDelay
+        } else {
+            delay = RelayFrames.backoffSeconds(forAttempt: relayRetryAttempt)
+            relayRetryAttempt += 1
+        }
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.relayRetryItem = nil
@@ -820,7 +864,6 @@ public final class TetherLink: NSObject {
 
     private func reconnectRelayImmediately(_ reason: String) {
         relayRetryItem?.cancel(); relayRetryItem = nil
-        relayRetryAttempt = 0
         resetSession(reason: reason)
         cancelRelaySocket()
         state = isPaired ? .searching : .unpaired
@@ -882,10 +925,13 @@ public final class TetherLink: NSObject {
         keepalive?.cancel()
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 25, repeating: 25)
-        // Only a ping: no client-side timeout. While suspended this timer does not run, so on wake-up
-        // a receive timestamp could look stale even though the link is fine. CoreBluetooth reports real disconnects.
+        // Suspended apps don't run this timer; relay activation replaces stale sockets when the app wakes.
         t.setEventHandler { [weak self] in
             guard let self else { return }
+            if self.transport == "relay", Date().timeIntervalSince(self.lastReceivedAt) > 60 {
+                self.failAndRetry("relay stalled")
+                return
+            }
             if let p = self.partialSince, Date().timeIntervalSince(p) > 10 { self.failAndRetry("stream stalled mid-record"); return }
             self.sendNow(MsgType.ping, PingBody(ts: Int64(Date().timeIntervalSince1970 * 1000)))
         }
@@ -896,10 +942,7 @@ public final class TetherLink: NSObject {
 
 extension TetherLink: CBCentralManagerDelegate {
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        if store.relay != nil {
-            startIfReady()
-            return
-        }
+        if store.relay != nil { return }
         switch central.state {
         case .poweredOn: startIfReady()
         case .unauthorized: state = .unauthorized
