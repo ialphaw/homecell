@@ -31,14 +31,27 @@ class RtcAudioPathTest {
         assertEquals(2L, router.switches)
     }
 
-    @Test fun keepaliveCadenceSendsImmediatelyThenAtQuarterSecondIntervals() {
+    @Test fun keepaliveCadenceAllowsScheduledTicksAt200ms() {
         val cadence = RtcKeepaliveCadence()
 
         assertTrue(cadence.due(0))
-        assertFalse(cadence.due(249))
-        assertTrue(cadence.due(250))
-        assertFalse(cadence.due(499))
-        assertTrue(cadence.due(500))
+        assertFalse(cadence.due(199))
+        assertTrue(cadence.due(200))
+        assertFalse(cadence.due(399))
+        assertTrue(cadence.due(400))
+    }
+
+    @Test fun rtcSendGuardFallsBackWhenClosedOrSenderThrows() {
+        var senderCalled = false
+
+        assertFalse(guardedRtcSend(closed = true) {
+            senderCalled = true
+            true
+        })
+        assertFalse(senderCalled)
+        assertFalse(guardedRtcSend(closed = false) {
+            throw IllegalStateException("data channel was disposed")
+        })
     }
 
     @Test fun validEncryptedAudioPacketDeliversTheExactAudioFrameBytes() {

@@ -157,8 +157,8 @@ class Hub(private val app: TetherApp) : ConnectionListener {
 
     private fun audioPathSummary(c: Connection?): String {
         val rtc = c?.let { rtcAudioPaths[it]?.stats() }
-        return "path=${rtc?.path ?: "relay"} rtc_tx=${rtc?.tx ?: 0} rtc_rx=${rtc?.rx ?: 0} " +
-            "relay_tx=${c?.relayAudioTx ?: 0} relay_rx=${c?.relayAudioRx ?: 0} " +
+        return "path=${rtc?.path ?: "relay"} rtc_frames_tx=${rtc?.tx ?: 0} rtc_frames_rx=${rtc?.rx ?: 0} " +
+            "relay_frames_tx=${c?.relayAudioTx ?: 0} relay_frames_rx=${c?.relayAudioRx ?: 0} " +
             "rtc_switches=${rtc?.switches ?: 0} rtc_rejected=${rtc?.rejected ?: 0}"
     }
 

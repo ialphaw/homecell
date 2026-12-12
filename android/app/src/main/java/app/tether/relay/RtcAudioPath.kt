@@ -114,7 +114,7 @@ internal class RtcAudioPath(
         try {
             val config = store.config ?: throw IOException("relay room is not configured")
             val iceServers = try {
-                webRtc.fetchIceServers(config)
+                webRtc.fetchIceServers(config, timeoutSeconds = 3)
             } catch (_: Exception) {
                 log("rtc: TURN unavailable; using STUN")
                 webRtc.stunOnly()
@@ -199,11 +199,22 @@ internal class RtcAudioPath(
             webRtc.disposeDataChannel(channel)
             return
         }
-        session.dataChannel?.let(webRtc::disposeDataChannel)
-        session.dataChannel = channel
-        session.receiver = RtcAudioPacketReceiver(session.cipher, router, onRejectedPacket = { semanticRejects.incrementAndGet() }) {
-            rtcRx.incrementAndGet()
-            connection.deliverSideAudio(it)
+        val attached = synchronized(session.sendLock) {
+            if (session.disposed) {
+                false
+            } else {
+                session.dataChannel?.let(webRtc::disposeDataChannel)
+                session.dataChannel = channel
+                session.receiver = RtcAudioPacketReceiver(session.cipher, router, onRejectedPacket = { semanticRejects.incrementAndGet() }) {
+                    rtcRx.incrementAndGet()
+                    connection.deliverSideAudio(it)
+                }
+                true
+            }
+        }
+        if (!attached) {
+            webRtc.disposeDataChannel(channel)
+            return
         }
         channel.registerObserver(object : DataChannel.Observer {
             override fun onBufferedAmountChange(previousAmount: Long) = Unit
@@ -247,14 +258,18 @@ internal class RtcAudioPath(
         session.keepalive?.cancel(false)
         session.keepalive = executor.scheduleAtFixedRate({
             if (!isActive(session)) return@scheduleAtFixedRate
-            val channel = session.dataChannel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return@scheduleAtFixedRate
             val now = SystemClock.elapsedRealtime()
             if (!keepaliveCadence.due(now)) return@scheduleAtFixedRate
-            try {
-                val packet = session.cipher.seal(RtcPacketType.KEEPALIVE, ByteArray(0))
-                channel.send(DataChannel.Buffer(ByteBuffer.wrap(packet), true))
-            } catch (_: Exception) {
-                // WebRTC or crypto failure only loses this keepalive; call audio remains on the relay path.
+            synchronized(session.sendLock) {
+                guardedRtcSend(session.disposed) {
+                    val channel = session.dataChannel
+                    if (channel == null || channel.state() != DataChannel.State.OPEN) {
+                        false
+                    } else {
+                        val packet = session.cipher.seal(RtcPacketType.KEEPALIVE, ByteArray(0))
+                        channel.send(DataChannel.Buffer(ByteBuffer.wrap(packet), true))
+                    }
+                }
             }
         }, 0, KEEPALIVE_MS, TimeUnit.MILLISECONDS)
     }
@@ -263,14 +278,18 @@ internal class RtcAudioPath(
         val session = active ?: return false
         val now = SystemClock.elapsedRealtime()
         return router.send(now) {
-            val channel = session.dataChannel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return@send false
-            try {
-                val packet = session.cipher.seal(RtcPacketType.AUDIO, frame)
-                val sent = channel.send(DataChannel.Buffer(ByteBuffer.wrap(packet), true))
-                if (sent) rtcTx.incrementAndGet()
-                sent
-            } catch (_: Exception) {
-                false
+            synchronized(session.sendLock) {
+                guardedRtcSend(session.disposed) {
+                    val channel = session.dataChannel
+                    if (channel == null || channel.state() != DataChannel.State.OPEN) {
+                        false
+                    } else {
+                        val packet = session.cipher.seal(RtcPacketType.AUDIO, frame)
+                        val sent = channel.send(DataChannel.Buffer(ByteBuffer.wrap(packet), true))
+                        if (sent) rtcTx.incrementAndGet()
+                        sent
+                    }
+                }
             }
         }
     }
@@ -325,8 +344,11 @@ internal class RtcAudioPath(
         router.channelClosed(SystemClock.elapsedRealtime())
         session.keepalive?.cancel(false)
         session.statsPoll?.cancel(false)
-        session.dataChannel?.let(webRtc::disposeDataChannel)
-        session.dataChannel = null
+        synchronized(session.sendLock) {
+            session.disposed = true
+            session.dataChannel?.let(webRtc::disposeDataChannel)
+            session.dataChannel = null
+        }
         session.peerConnection?.let(webRtc::disposePeerConnection)
         session.peerConnection = null
         session.receiver = null
@@ -341,6 +363,8 @@ internal class RtcAudioPath(
         .put("id", id)
 
     private class Session(val id: String, val cipher: RtcAudioCipher) {
+        val sendLock = Any()
+        var disposed = false
         var peerConnection: PeerConnection? = null
         @Volatile var dataChannel: DataChannel? = null
         var receiver: RtcAudioPacketReceiver? = null
@@ -357,6 +381,15 @@ internal class RtcAudioPath(
         private const val DATA_CHANNEL = "audio"
         private const val KEEPALIVE_MS = 250L
         private const val STATS_POLL_MS = 500L
+    }
+}
+
+internal fun guardedRtcSend(closed: Boolean, send: () -> Boolean): Boolean {
+    if (closed) return false
+    return try {
+        send()
+    } catch (_: Throwable) {
+        false
     }
 }
 
@@ -437,13 +470,13 @@ internal class RtcAudioPacketReceiver(
     }
 }
 
-/** A monotonic, injectable 250 ms cadence shared by the keepalive sender and JVM tests. */
+/** Allows scheduled 250 ms keepalive ticks despite small executor delays. */
 internal class RtcKeepaliveCadence {
     private var lastSentAt: Long? = null
 
     @Synchronized fun due(at: Long): Boolean {
         val last = lastSentAt
-        if (last != null && (at < last || at - last < 250L)) return false
+        if (last != null && (at < last || at - last < 200L)) return false
         lastSentAt = at
         return true
     }
