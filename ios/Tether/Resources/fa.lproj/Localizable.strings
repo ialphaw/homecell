@@ -391,6 +391,7 @@
 "Bark device key" = "کلید دستگاه Bark";
 "Bark encryption key" = "کلید رمزگذاری Bark";
 "Bark › Settings › Encryption: AES-256-CBC, paste this key" = "در Bark › تنظیمات › رمزگذاری، این کلید را برای AES-256-CBC جای‌گذاری کنید";
+"Turn on Background App Refresh for Bark so finished calls are removed." = "برای حذف اعلان تماس‌های پایان‌یافته، Background App Refresh را برای Bark روشن کنید.";
 "Send to Android phone" = "ارسال به گوشی اندروید";
 "Test push" = "آزمایش اعلان";
 "Bark settings saved" = "تنظیمات Bark به گوشی اندروید ارسال شد";

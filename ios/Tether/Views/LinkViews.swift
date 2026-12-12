@@ -369,6 +369,9 @@ private struct RelaySettingsSection: View {
             Text("Bark › Settings › Encryption: AES-256-CBC, paste this key")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+            Text("Turn on Background App Refresh for Bark so finished calls are removed.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
 
             Button {
                 model.sendBarkConfiguration()

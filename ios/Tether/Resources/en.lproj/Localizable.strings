@@ -11,6 +11,7 @@
 "Bark device key" = "Bark device key";
 "Bark encryption key" = "Bark encryption key";
 "Bark › Settings › Encryption: AES-256-CBC, paste this key" = "Bark › Settings › Encryption: AES-256-CBC, paste this key";
+"Turn on Background App Refresh for Bark so finished calls are removed." = "Turn on Background App Refresh for Bark so finished calls are removed.";
 "Send to Android phone" = "Send to Android phone";
 "Test push" = "Test push";
 "Bark settings saved" = "Bark settings saved";

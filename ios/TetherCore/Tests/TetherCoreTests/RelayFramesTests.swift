@@ -15,6 +15,10 @@ final class RelayFramesTests: XCTestCase {
     func testBuildsForegroundFrame() {
         XCTAssertEqual(RelayFrames.foregroundFrame, #"{"t":"fg"}"#)
     }
+    func testBuildsBackgroundFrame() {
+        XCTAssertEqual(RelayFrames.backgroundFrame, #"{"t":"bg"}"#)
+    }
+
 
     func testReconnectBackoffCapsAtThirtySeconds() {
         let cases: [(Int, TimeInterval)] = [

@@ -20,6 +20,7 @@ enum RelayFrames {
     }
 
     static let foregroundFrame = #"{"t":"fg"}"#
+    static let backgroundFrame = #"{"t":"bg"}"#
 
     static func parse(_ text: String) -> Parsed {
         guard let data = text.data(using: .utf8),

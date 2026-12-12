@@ -125,6 +125,10 @@ public final class TetherLink: NSObject {
                                        generation: self.relaySocketGeneration)
                 }
             } else {
+                if let socket = self.relaySocket {
+                    self.sendRelayText(RelayFrames.backgroundFrame, to: socket,
+                                       generation: self.relaySocketGeneration)
+                }
                 self.stopRelayForegroundTimer()
             }
         }
