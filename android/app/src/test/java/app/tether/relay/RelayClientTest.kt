@@ -41,6 +41,36 @@ class RelayClientTest {
         assertEquals("/v1/rooms/${"r".repeat(22)}/ws?role=phone", request.path)
         assertEquals("Bearer phone-secret", request.getHeader("Authorization"))
     }
+    @Test fun routesSignalFramesOnlyToTheSignalCallback() {
+        val signals = LinkedBlockingQueue<JSONObject>()
+        Fixture(onSignal = { signals.offer(it) }).use {
+            val listener = ServerListener()
+            it.start(listener)
+            assertTrue(it.awaitConnected())
+            listener.awaitSocket()
+
+            listener.sendText("""{"t":"sig","k":"offer","id":"test_1","sdp":"offer","relayOnly":false}""")
+
+            val signal = requireNotNull(signals.poll(5, TimeUnit.SECONDS))
+            assertEquals("offer", signal.getString("k"))
+            assertFalse(it.client.peerUp)
+            assertTrue(it.transports.isEmpty())
+        }
+    }
+
+    @Test fun signalSendReturnsFalseWhileDisconnected() = withFixture {
+        assertFalse(client.sendSignal(JSONObject("""{"t":"sig","k":"bye","id":"test_1"}""")))
+    }
+    @Test fun sendsSignalFramesOverTheConnectedSocket() = withFixture {
+        val listener = ServerListener()
+        start(listener)
+        assertTrue(awaitConnected())
+        listener.awaitSocket()
+
+        assertTrue(client.sendSignal(JSONObject("""{"t":"sig","k":"bye","id":"test_1"}""")))
+
+        assertEquals("bye", JSONObject(requireNotNull(listener.textMessages.poll(5, TimeUnit.SECONDS))).getString("k"))
+    }
 
     @Test fun forwardsPeerBytesInBothDirections() = withFixture {
         val listener = ServerListener()
@@ -442,6 +472,7 @@ class RelayClientTest {
 
     private inner class Fixture(
         private val onTransport: (Transport) -> Unit = {},
+        private val onSignal: (JSONObject) -> Unit = {},
     ) : AutoCloseable {
         val server = MockWebServer()
         val store = FakeStore()
@@ -460,7 +491,7 @@ class RelayClientTest {
                 transports += it
                 onTransport(it)
                 transportEvents.offer(it)
-            }, scheduler::schedule, log = { event -> logs.add(event) })
+                }, scheduler::schedule, log = { event -> logs.add(event) }, onSignal = onSignal)
             client.addListener { stateChanges.offer(client.connected to client.peerUp) }
         }
 

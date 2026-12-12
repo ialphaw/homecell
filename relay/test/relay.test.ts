@@ -1,12 +1,17 @@
-import { exports } from "cloudflare:workers";
+import { env as cloudflareEnv, exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Room, sha256hex } from "../src/index";
+import { Room, sha256hex, type Env } from "../src/index";
 
 // The main Worker's fetch handler (`exports` is untyped without `wrangler types`).
 const relay = (exports as unknown as { default: Fetcher }).default;
+const workerEnv = cloudflareEnv as unknown as Env;
 const ENROLL = "test-enroll-token";
 const PHONE = "p".repeat(43);
 const CLIENT = "c".repeat(43);
+const TURN_KEY_ID = "test-turn-key-id";
+const TURN_KEY_TOKEN = "test-turn-key-token";
+const TURN_URL = `https://rtc.live.cloudflare.com/v1/turn/keys/${TURN_KEY_ID}/credentials/generate-ice-servers`;
 let roomSeq = 0;
 
 function newRoomId(): string {
@@ -23,7 +28,13 @@ async function createRoom(room = newRoomId(), token = ENROLL): Promise<{ room: s
   return { room, res };
 }
 
-interface Sock { ws: WebSocket; texts: Record<string, unknown>[]; bins: Uint8Array[]; closed: { code: number } | null }
+interface Sock {
+  ws: WebSocket;
+  texts: Record<string, unknown>[];
+  rawTexts: string[];
+  bins: Uint8Array[];
+  closed: { code: number } | null;
+}
 
 async function connect(room: string, role: string, secret: string): Promise<Sock> {
   const res = await relay.fetch(`https://relay.test/v1/rooms/${room}/ws?role=${role}`, {
@@ -31,9 +42,12 @@ async function connect(room: string, role: string, secret: string): Promise<Sock
   });
   expect(res.status).toBe(101);
   const ws = res.webSocket!;
-  const s: Sock = { ws, texts: [], bins: [], closed: null };
+  const s: Sock = { ws, texts: [], rawTexts: [], bins: [], closed: null };
   ws.addEventListener("message", (e: MessageEvent) => {
-    if (typeof e.data === "string") s.texts.push(e.data === "pong" ? { t: "pong" } : JSON.parse(e.data));
+    if (typeof e.data === "string") {
+      s.rawTexts.push(e.data);
+      s.texts.push(e.data === "pong" ? { t: "pong" } : JSON.parse(e.data));
+    }
     else s.bins.push(new Uint8Array(e.data as ArrayBuffer));
   });
   ws.addEventListener("close", (e: CloseEvent) => { s.closed = { code: e.code }; });
@@ -169,6 +183,136 @@ describe("sockets", () => {
   });
 });
 
+describe("signaling", () => {
+  it("forwards client signaling text verbatim to the phone", async () => {
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    const client = await connect(room, "client", CLIENT);
+    const frame = '{ "t" : "sig", "k" : "offer", "sdp" : "offer-sdp", "extra" : [1,2] }';
+
+    client.ws.send(frame);
+    await until(() => phone.rawTexts.includes(frame));
+    expect(phone.rawTexts).toContain(frame);
+  });
+
+  it("forwards phone signaling text verbatim to the client", async () => {
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    const client = await connect(room, "client", CLIENT);
+    const frame = '{ "t" : "sig", "k" : "answer", "sdp" : "answer-sdp", "extra" : [3,4] }';
+
+    phone.ws.send(frame);
+    await until(() => client.rawTexts.includes(frame));
+    expect(client.rawTexts).toContain(frame);
+  });
+
+  it("drops oversized signaling frames", async () => {
+    const { room } = await createRoom();
+    const phone = await connect(room, "phone", PHONE);
+    const client = await connect(room, "client", CLIENT);
+    const frame = JSON.stringify({ t: "sig", sdp: "x".repeat(16_384) });
+    expect(frame.length).toBeGreaterThan(16_384);
+
+    client.ws.send(frame);
+    client.ws.send(new Uint8Array([1]));
+    await until(() => phone.bins.length === 1);
+    expect(phone.rawTexts).not.toContain(frame);
+  });
+
+  it("does not throw when there is no peer for a signaling frame", async () => {
+    const { room } = await createRoom();
+    await connect(room, "phone", PHONE);
+    const stub = workerEnv.ROOMS.get(workerEnv.ROOMS.idFromName(room));
+
+    await expect(runInDurableObject<Room, void>(stub, async (instance, state) => {
+      const socket = state.getWebSockets("phone")[0];
+      await instance.webSocketMessage(socket, JSON.stringify({ t: "sig", k: "bye", id: "test-1" }));
+    })).resolves.toBeUndefined();
+  });
+});
+
+describe("TURN credentials", () => {
+  async function turn(room: string, role = "phone", secret = PHONE, method = "POST"): Promise<Response> {
+    return relay.fetch(`https://relay.test/v1/rooms/${room}/turn?role=${role}`, {
+      method,
+      headers: { Authorization: `Bearer ${secret}` },
+    });
+  }
+
+  it.each([
+    ["phone", PHONE],
+    ["client", CLIENT],
+  ])("passes through upstream ICE JSON for the %s role", async (role, secret) => {
+    const upstreamJson = '{"iceServers":[{"urls":["turn:turn.example.test:3478"],"username":"u","credential":"c"}]}';
+    const upstream = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      expect(String(input)).toBe(TURN_URL);
+      expect(init?.method).toBe("POST");
+      const headers = new Headers(init?.headers);
+      expect(headers.get("authorization")).toBe(`Bearer ${TURN_KEY_TOKEN}`);
+      expect(headers.get("content-type")).toBe("application/json");
+      expect(init?.body).toBe('{"ttl":7200}');
+      return new Response(upstreamJson, { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const { room } = await createRoom();
+
+    const response = await turn(room, role, secret);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(upstreamJson);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(timeout).toHaveBeenCalledWith(10_000);
+  });
+
+  it("rejects a wrong role secret", async () => {
+    const { room } = await createRoom();
+    expect((await turn(room, "phone", CLIENT)).status).toBe(401);
+  });
+
+  it("returns not found for an unknown room", async () => {
+    expect((await turn(newRoomId())).status).toBe(404);
+  });
+
+  it("rejects an invalid role", async () => {
+    expect((await turn(newRoomId(), "admin")).status).toBe(400);
+  });
+
+  it("requires POST", async () => {
+    expect((await turn(newRoomId(), "phone", PHONE, "GET")).status).toBe(405);
+  });
+
+  it.each(["TURN_KEY_ID", "TURN_KEY_TOKEN"] as const)("returns 503 when %s is missing", async (missing) => {
+    const { room } = await createRoom();
+    const stub = workerEnv.ROOMS.get(workerEnv.ROOMS.idFromName(room));
+    const response = await runInDurableObject<Room, Response>(stub, async (instance) => {
+      // The callback hides DurableObject's protected binding, so replace it only for this direct DO request.
+      const instanceWithEnv = instance as unknown as { env: Env };
+      const originalEnv = instanceWithEnv.env;
+      const missingEnv = { ...originalEnv };
+      delete missingEnv[missing];
+      Object.defineProperty(instance, "env", { configurable: true, value: missingEnv });
+      try {
+        return await instance.fetch(new Request(`https://relay.test/v1/rooms/${room}/turn?role=phone`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${PHONE}` },
+        }));
+      } finally {
+        Object.defineProperty(instance, "env", { configurable: true, value: originalEnv });
+      }
+    });
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "turn_unconfigured" });
+  });
+
+  it("returns 502 when Cloudflare TURN returns an error", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("upstream failure", { status: 500 }));
+    const { room } = await createRoom();
+
+    const response = await turn(room);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "turn_upstream" });
+  });
+});
 describe("push", () => {
   const push = { t: "push", id: "push-1", device: "AbCd_1234", ct: "Y2lwaGVy", iv: "abcdefgh12345678" };
 

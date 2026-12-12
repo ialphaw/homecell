@@ -7,6 +7,8 @@ export interface Env {
   ROOMS: DurableObjectNamespace<Room>;
   ENROLL_TOKEN: string;
   BARK_URL?: string;
+  TURN_KEY_ID?: string;
+  TURN_KEY_TOKEN?: string;
 }
 
 type Role = "phone" | "client";
@@ -19,9 +21,11 @@ const HASH_RE = /^[0-9a-f]{64}$/;
 const DEVICE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const IV_RE = /^[A-Za-z0-9]{16}$/;
 const WS_PATH = /^\/v1\/rooms\/([A-Za-z0-9_-]{22})\/ws$/;
+const TURN_PATH = /^\/v1\/rooms\/([A-Za-z0-9_-]{22})\/turn$/;
 /** A client that said it is in the foreground within this window gets no push (it rings in the app). */
 export const FOREGROUND_MS = 15_000;
 const MAX_CT = 8192;
+const MAX_SIG = 16_384;
 const PUSH_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const NOTIFICATION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -64,6 +68,14 @@ export default {
       const status = await env.ROOMS.get(env.ROOMS.idFromName(room)).create(phoneHash, clientHash);
       return json(status, status === 201 ? { room } : { error: "exists" });
     }
+    const turn = url.pathname.match(TURN_PATH);
+    if (turn) {
+      if (req.method !== "POST") return json(405, { error: "method" });
+      const role = url.searchParams.get("role");
+      if (role !== "phone" && role !== "client") return json(400, { error: "bad_role" });
+      if (!bearer(req)) return json(401, { error: "unauthorized" });
+      return env.ROOMS.get(env.ROOMS.idFromName(turn[1])).fetch(req);
+    }
     const m = url.pathname.match(WS_PATH);
     if (m) {
       if (req.method !== "GET" || req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "upgrade_required" });
@@ -93,11 +105,38 @@ export class Room extends DurableObject<Env> {
   }
 
   async fetch(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    const isTurn = TURN_PATH.test(url.pathname);
+    if (isTurn && req.method !== "POST") return json(405, { error: "method" });
+    const roleValue = url.searchParams.get("role");
+    if (roleValue !== "phone" && roleValue !== "client") return json(400, { error: "bad_role" });
+    const role: Role = roleValue;
     const rec = await this.ctx.storage.get<RoomRecord>("room");
     if (!rec) return json(404, { error: "no_room" });
-    const role = new URL(req.url).searchParams.get("role") as Role;
     const hash = await sha256hex(bearer(req) ?? "");
     if (!sameText(hash, role === "phone" ? rec.phoneHash : rec.clientHash)) return json(401, { error: "unauthorized" });
+
+    if (isTurn) {
+      if (!this.env.TURN_KEY_ID || !this.env.TURN_KEY_TOKEN) return json(503, { error: "turn_unconfigured" });
+      try {
+        const response = await fetch(
+          `https://rtc.live.cloudflare.com/v1/turn/keys/${this.env.TURN_KEY_ID}/credentials/generate-ice-servers`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${this.env.TURN_KEY_TOKEN}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ ttl: 7200 }),
+            signal: AbortSignal.timeout(10_000),
+          },
+        );
+        if (!response.ok) return json(502, { error: "turn_upstream" });
+        return response;
+      } catch {
+        return json(502, { error: "turn_upstream" });
+      }
+    }
 
     for (const old of this.open(role)) old.close(4000, "replaced");
     const pair = new WebSocketPair();
@@ -147,6 +186,13 @@ export class Room extends DurableObject<Env> {
       ws.serializeAttachment({ ...att, fg: Date.now() } satisfies Attachment);
     } else if (att.role === "client" && m.t === "bg") {
       ws.serializeAttachment({ ...att, fg: 0 } satisfies Attachment);
+    } else if (m.t === "sig") {
+      if (msg.length <= MAX_SIG) {
+        const peer = this.open(other(att.role))[0];
+        if (peer) {
+          try { peer.send(msg); } catch { /* closing */ }
+        }
+      }
     } else if (att.role === "phone" && m.t === "push") {
       this.ctx.waitUntil(this.replyPush(ws, m));
     }

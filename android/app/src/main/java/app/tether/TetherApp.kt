@@ -15,6 +15,7 @@ import app.tether.link.Keys
 import app.tether.telecom.CallRegistry
 import app.tether.relay.RelayClient
 import app.tether.relay.RelayStore
+import app.tether.relay.RouteTestResponder
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -41,12 +42,22 @@ class TetherApp : Application() {
         lists = app.tether.data.Lists(this)
         CallRegistry.app = this
         val mainHandler = Handler(Looper.getMainLooper())
+        val relayStore = RelayStore(this)
+        val relayHttp = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build()
+        val routeTest = RouteTestResponder(
+            applicationContext,
+            relayStore,
+            relayHttp,
+            sendSignal = { frame -> relay.sendSignal(frame) },
+        )
         relay = RelayClient(
-            RelayStore(this),
-            OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build(),
+            relayStore,
+            relayHttp,
             onTransport = { hub.onTransport(it) },
             schedule = { delayMs, block -> mainHandler.postDelayed({ block() }, delayMs) },
+            onSignal = routeTest::onSignal,
         )
+        relay.addListener { if (!relay.connected) routeTest.onRelayDisconnected() }
         hub = Hub(this)
         scheduled = app.tether.data.ScheduledSms(this)
         // A boot, an update or any start: the alarm for the next scheduled text (alarms do not survive a reboot).

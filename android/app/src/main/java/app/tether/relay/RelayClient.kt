@@ -20,6 +20,7 @@ class RelayClient(
     private val onTransport: (Transport) -> Unit,
     private val schedule: (delayMs: Long, block: () -> Unit) -> Unit,
     private val log: (String) -> Unit = LinkLog::add,
+    private val onSignal: (JSONObject) -> Unit = {},
 ) {
     @Volatile var connected: Boolean = false
         private set
@@ -77,6 +78,20 @@ class RelayClient(
         stopped.second?.close()
         stopped.first?.close(1000, "relay stopped")
         if (stopped.third) notifyListeners()
+    }
+
+    /** Sends a signaling frame on the current authenticated relay socket. */
+    fun sendSignal(frame: JSONObject): Boolean {
+        val active = synchronized(lock) {
+            if (!running || !connected) return false
+            val current = socket ?: return false
+            current to lifecycle
+        }
+        val text = frame.toString()
+        return synchronized(lock) {
+            if (!isCurrent(active.first, active.second) || !connected) return@synchronized false
+            active.first.send(text)
+        }
     }
 
     /** Sends an encrypted Bark push only when both the room socket and Bark credentials are available. */
@@ -226,6 +241,10 @@ class RelayClient(
     private fun handleText(webSocket: WebSocket, run: Long, room: String, text: String) {
         if (!synchronized(lock) { isCurrent(webSocket, run) }) return
         val frame = try { JSONObject(text) } catch (_: Exception) { return }
+        if (frame.optString("t") == "sig") {
+            onSignal(frame)
+            return
+        }
         when (frame.optString("t")) {
             "peer" -> if (frame.has("up")) {
                 if (frame.optBoolean("up")) handlePeerUp(webSocket, run, room) else handlePeerDown(webSocket, run)
