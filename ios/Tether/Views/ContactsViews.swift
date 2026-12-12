@@ -13,7 +13,7 @@ struct ContactsView: View {
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
             List {
-                // Favourites first, as in the Phone app (the Android phone's starred contacts).
+                // Favourites first, as in the Phone app.
                 if search.isEmpty && !model.favourites.isEmpty {
                     Section("Favourites") {
                         ForEach(model.favourites) { c in FavouriteRow(contact: c) }
@@ -37,24 +37,52 @@ struct ContactsView: View {
             .listStyle(.plain)
             .accessibilityIdentifier("contacts.list")
             .overlay {
-                if model.data.contacts.isEmpty { EmptyStateView("No contacts", systemImage: "person.crop.circle") }
+                if model.contactsSource == .iphone && model.phoneContactsAccess == .denied {
+                    VStack(spacing: 12) {
+                        EmptyStateView("No Access to Contacts", systemImage: "person.crop.circle.badge.xmark",
+                                       description: Text("Allow Cellular to use your contacts in Settings."))
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        }
+                        .padding(.bottom)
+                    }
+                } else if model.contacts.isEmpty &&
+                            !(model.contactsSource == .iphone && model.phoneContactsAccess == .unknown) {
+                    EmptyStateView("No contacts", systemImage: "person.crop.circle")
+                }
             }
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search contacts"))
             .scrollDismissesKeyboard(.immediately)
-            .refreshable { model.requestSync() }
+            .refreshable {
+                if model.contactsSource == .iphone { model.reloadPhoneContacts() }
+                else { model.requestSync() }
+            }
             .navigationTitle("Contacts")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button { hideKeyboard(); adding = true } label: { Label("New contact", systemImage: "person.badge.plus") }
-                        Button { hideKeyboard(); importing = true } label: { Label("Import from iPhone", systemImage: "square.and.arrow.down") }
+                        if model.contactsSource == .android {
+                            Button { hideKeyboard(); importing = true } label: { Label("Import from iPhone", systemImage: "square.and.arrow.down") }
+                        }
                     } label: { Image(systemName: "plus").accessibilityLabel(Text("Add")) }
-                    .disabled(!model.linkState.isConnected)
+                    .disabled(model.contactsSource == .android && !model.linkState.isConnected)
                     .accessibilityIdentifier("contacts.add")
                 }
             }
-            .sheet(isPresented: $adding) { AddContactView().environment(\.appModel, AppModel.shared).environment(\.router, Router.shared) }
+            .sheet(isPresented: $adding) {
+                if model.contactsSource == .iphone {
+                    AppleContactEditor(identifier: nil)
+                } else {
+                    AddContactView().environment(\.appModel, AppModel.shared).environment(\.router, Router.shared)
+                }
+            }
             .sheet(isPresented: $importing) { ContactImportView().environment(\.appModel, AppModel.shared).environment(\.router, Router.shared) }
+            .onAppear {
+                if model.contactsSource == .iphone && model.phoneContactsAccess == .unknown {
+                    model.requestPhoneContactsAccess()
+                }
+            }
             #if DEBUG
             .onAppear { if ProcessInfo.processInfo.arguments.contains("-TetherDemoImport") { importing = true } }   // screenshots
             #endif
@@ -62,8 +90,8 @@ struct ContactsView: View {
     }
 
     private var filtered: [Contact] {
-        guard !search.isEmpty else { return model.data.contacts }
-        return model.data.contacts.filter { c in
+        guard !search.isEmpty else { return model.contacts }
+        return model.contacts.filter { c in
             SearchText.matches(search, names: [c.name] + c.emails, numbers: c.phones.map(\.n))
         }
     }
@@ -107,10 +135,11 @@ struct ContactDetailView: View {
     /// The contact as it was when the row was tapped; the live copy follows edits and re-syncs.
     let original: Contact
     @State private var editing = false
+    @State private var phoneContactToEdit: String?
     @State private var confirmBlock = false
 
     init(contact: Contact) { original = contact }
-    private var contact: Contact { model.data.contacts.first { $0.id == original.id } ?? original }
+    private var contact: Contact { model.contacts.first { $0.id == original.id } ?? original }
 
     var body: some View { WithPerceptionTracking { bodyContent } }
 
@@ -176,16 +205,27 @@ struct ContactDetailView: View {
                     Image(systemName: contact.starred ? "star.fill" : "star").foregroundStyle(contact.starred ? .yellow : .accentColor)
                 }
                 .accessibilityLabel(Text(contact.starred ? "Remove from Favourites" : "Add to Favourites"))
-                .disabled(!model.linkState.isConnected)
+                .disabled(model.contactsSource == .android && !model.linkState.isConnected)
                 .accessibilityIdentifier("contact.star")
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button("Edit") { editing = true }.disabled(!model.linkState.isConnected)
-                    .accessibilityIdentifier("contact.edit")
+                Button("Edit") {
+                    if model.contactsSource == .iphone {
+                        guard let identifier = model.phoneContactIdentifier(for: contact.id) else { return }
+                        phoneContactToEdit = identifier
+                    }
+                    editing = true
+                }
+                .disabled(model.contactsSource == .android && !model.linkState.isConnected)
+                .accessibilityIdentifier("contact.edit")
             }
         }
         .sheet(isPresented: $editing) {
-            EditContactView(contact: contact).environment(\.appModel, AppModel.shared).environment(\.router, Router.shared)
+            if model.contactsSource == .iphone {
+                if let phoneContactToEdit { AppleContactEditor(identifier: phoneContactToEdit) }
+            } else {
+                EditContactView(contact: contact).environment(\.appModel, AppModel.shared).environment(\.router, Router.shared)
+            }
         }
     }
 

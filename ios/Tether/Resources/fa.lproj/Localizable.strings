@@ -15,6 +15,13 @@
 "Connecting…" = "در حال اتصال…";
 "Contact not saved" = "مخاطب ذخیره نشد";
 "Contacts" = "مخاطبین";
+"Android phone" = "گوشی اندروید";
+"Allow Cellular to use your contacts in Settings." = "در تنظیمات به برنامهٔ موبایل اجازه دهید از مخاطبین شما استفاده کند.";
+"Calls made here also appear in the Phone app's Recents; tapping one calls back through the Android phone. To call numbers you tap in other apps, choose this app in Settings › Apps › Default Apps › Calling (needs a paid Apple developer account), or use the \"Call with\" shortcut in the Shortcuts app." = "تماس‌هایی که از اینجا می‌گیرید در فهرست تماس‌های اخیر برنامهٔ تلفن هم نشان داده می‌شوند؛ با لمس هرکدام تماس از طریق گوشی اندروید برقرار می‌شود. برای تماس با شماره‌هایی که در برنامه‌های دیگر لمس می‌کنید، این برنامه را در تنظیمات › برنامه‌ها › برنامه‌های پیش‌فرض › تماس انتخاب کنید (به حساب توسعه‌دهندهٔ پولی اپل نیاز دارد)، یا از میان‌بر «تماس با» در برنامهٔ میان‌برها استفاده کنید.";
+"Cellular shows the contacts on this iPhone; add and edit them here or in the Contacts app." = "موبایل مخاطبین این آیفون را نشان می‌دهد؛ می‌توانید آن‌ها را اینجا یا در برنامهٔ مخاطبین اضافه و ویرایش کنید.";
+"Contacts from" = "منبع مخاطبین";
+"This contact is no longer available." = "این مخاطب دیگر در دسترس نیست.";
+"This iPhone" = "این آیفون";
 "Copy" = "کپی";
 "Copy code" = "کپی کد";
 "Copy code %@" = "کپی کد %@";

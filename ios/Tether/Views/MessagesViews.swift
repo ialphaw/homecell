@@ -1006,7 +1006,7 @@ struct ComposeView: View {
     private var suggestions: [(String, String)] {
         let q = to.lowercased()
         var out: [(String, String)] = []
-        for c in model.data.contacts where c.name.lowercased().contains(q) || c.phones.contains(where: { $0.n.contains(q) }) {
+        for c in model.contacts where c.name.lowercased().contains(q) || c.phones.contains(where: { $0.n.contains(q) }) {
             for p in c.phones { out.append((c.name, p.n)) }
             if out.count > 6 { break }
         }

@@ -27,7 +27,7 @@ struct RecentsView: View {
                 HStack(spacing: 12) {
                     Image(systemName: icon(e.type)).foregroundStyle(e.type == 3 || e.type == 5 ? .red : .secondary).frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(e.name ?? model.displayName(e.num))
+                        Text(model.useAndroidNames ? (e.name ?? model.displayName(e.num)) : model.displayName(e.num))
                             .font(.body.weight(.semibold))
                             .foregroundStyle(e.type == 3 ? .red : .primary)
                         HStack(spacing: 6) {
@@ -110,7 +110,11 @@ struct RecentsView: View {
         var list = model.data.recents
         if missedOnly { list = list.filter { $0.type == 3 || $0.type == 5 } }
         if !search.isEmpty {
-            list = list.filter { e in SearchText.matches(search, names: [e.name ?? "", model.name(for: e.num) ?? ""], numbers: [e.num]) }
+            list = list.filter { e in
+                SearchText.matches(search,
+                                   names: [(model.useAndroidNames ? e.name : nil) ?? "", model.name(for: e.num) ?? ""],
+                                   numbers: [e.num])
+            }
         }
         return Array(list.prefix(500))
     }

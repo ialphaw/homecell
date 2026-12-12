@@ -15,6 +15,13 @@
 "Connecting…" = "Bağlanılıyor…";
 "Contact not saved" = "Kişi kaydedilmedi";
 "Contacts" = "Kişiler";
+"Android phone" = "Android telefon";
+"Allow Cellular to use your contacts in Settings." = "Ayarlar'da Cellular uygulamasının kişilerinizi kullanmasına izin verin.";
+"Calls made here also appear in the Phone app's Recents; tapping one calls back through the Android phone. To call numbers you tap in other apps, choose this app in Settings › Apps › Default Apps › Calling (needs a paid Apple developer account), or use the \"Call with\" shortcut in the Shortcuts app." = "Buradan yapılan aramalar Telefon uygulamasının Son Aramalar bölümünde de görünür; birine dokunarak Android telefon üzerinden geri arayabilirsiniz. Diğer uygulamalarda dokunduğunuz numaraları aramak için Ayarlar › Uygulamalar › Saptanmış Uygulamalar › Arama bölümünde bu uygulamayı seçin (ücretli Apple geliştirici hesabı gerekir) veya Kestirmeler uygulamasındaki “Şununla Ara” kestirmesini kullanın.";
+"Cellular shows the contacts on this iPhone; add and edit them here or in the Contacts app." = "Cellular bu iPhone'daki kişileri gösterir; kişileri buradan veya Kişiler uygulamasından ekleyip düzenleyebilirsiniz.";
+"Contacts from" = "Kişi kaynağı";
+"This contact is no longer available." = "Bu kişi artık kullanılamıyor.";
+"This iPhone" = "Bu iPhone";
 "Copy" = "Kopyala";
 "Copy code" = "Kodu kopyala";
 "Copy code %@" = "%@ kodunu kopyala";

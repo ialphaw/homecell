@@ -844,24 +844,40 @@ struct PhoneLinksSection: View {
 
     @ViewBuilder private var bodyContent: some View {
         Section {
+            Picker("Contacts from", selection: Binding(
+                get: { model.contactsSource.rawValue },
+                set: { model.contactsSource = ContactsSource(rawValue: $0) ?? .iphone }
+            )) {
+                Text("This iPhone").tag(ContactsSource.iphone.rawValue)
+                Text("Android phone").tag(ContactsSource.android.rawValue)
+            }
             Toggle(isOn: $inPhoneRecents) { Label("Show calls in the Phone app", systemImage: "clock.arrow.circlepath") }
                 .onChangeCompat(of: inPhoneRecents) { _ in model.calls.applyRecentsSetting() }
-            Toggle(isOn: Binding(get: { mirror }, set: { on in
-                mirror = on
-                if on {
-                    model.contactsMirror.turnOn(model.data.contacts) { granted in if !granted { mirror = false } }
-                } else {
-                    model.contactsMirror.turnOff()
+            if model.contactsSource == .android {
+                Toggle(isOn: Binding(get: { mirror }, set: { on in
+                    mirror = on
+                    if on {
+                        model.contactsMirror.turnOn(model.data.contacts) { granted in if !granted { mirror = false } }
+                    } else {
+                        model.contactsMirror.turnOff()
+                    }
+                })) { Label("Copy contacts to this iPhone", systemImage: "person.crop.circle.badge.plus") }
+                    .accessibilityIdentifier("link.contactsMirror")
+                if mirror, let s = model.contactsMirrorStatus {
+                    Text(s).font(.footnote).foregroundStyle(.secondary)
                 }
-            })) { Label("Copy contacts to this iPhone", systemImage: "person.crop.circle.badge.plus") }
-                .accessibilityIdentifier("link.contactsMirror")
-            if mirror, let s = model.contactsMirrorStatus {
-                Text(s).font(.footnote).foregroundStyle(.secondary)
             }
         } header: {
             Text("Numbers in other apps")
         } footer: {
-            Text("Copy contacts puts the Android phone's contacts in a \"Tether\" group in this iPhone's Contacts, kept up to date, so the Phone app, Siri and caller ID show their names; numbers already in your own contacts are left out. Switching it off deletes exactly those copies. Calls made here also appear in the Phone app's Recents; tapping one calls back through the Android phone. To call numbers you tap in other apps, choose this app in Settings › Apps › Default Apps › Calling (needs a paid Apple developer account), or use the \"Call with\" shortcut in the Shortcuts app.")
+            if model.contactsSource == .iphone {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Cellular shows the contacts on this iPhone; add and edit them here or in the Contacts app.")
+                    Text("Calls made here also appear in the Phone app's Recents; tapping one calls back through the Android phone. To call numbers you tap in other apps, choose this app in Settings › Apps › Default Apps › Calling (needs a paid Apple developer account), or use the \"Call with\" shortcut in the Shortcuts app.")
+                }
+            } else {
+                Text("Copy contacts puts the Android phone's contacts in a \"Tether\" group in this iPhone's Contacts, kept up to date, so the Phone app, Siri and caller ID show their names; numbers already in your own contacts are left out. Switching it off deletes exactly those copies. Calls made here also appear in the Phone app's Recents; tapping one calls back through the Android phone. To call numbers you tap in other apps, choose this app in Settings › Apps › Default Apps › Calling (needs a paid Apple developer account), or use the \"Call with\" shortcut in the Shortcuts app.")
+            }
         }
     }
 }
