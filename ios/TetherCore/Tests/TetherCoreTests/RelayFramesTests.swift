@@ -60,8 +60,23 @@ final class RelayFramesTests: XCTestCase {
         let busy = RelayFrames.retryAfterFailure(RelayFrames.RetryState(), at: start, rejectReason: 4)
         XCTAssertEqual(busy.notBefore.timeIntervalSince(start), 5, accuracy: 0.000_001)
 
-        let existingDeadline = RelayFrames.RetryState(attempt: 1, notBefore: start.addingTimeInterval(10))
+        let existingDeadline = RelayFrames.RetryState(attempt: 1, failureNotBefore: start.addingTimeInterval(10))
         let extended = RelayFrames.retryAfterFailure(existingDeadline, at: start, rejectReason: 4)
         XCTAssertEqual(extended.notBefore.timeIntervalSince(start), 10, accuracy: 0.000_001)
+    }
+    func testForegroundActivationClearsFailureBackoffButPreservesRejectDeadline() {
+        let start = Date(timeIntervalSince1970: 100)
+        let genericFailure = RelayFrames.retryAfterFailure(RelayFrames.RetryState(), at: start)
+        let foregroundRetry = RelayFrames.foregroundActivated(genericFailure)
+        XCTAssertEqual(foregroundRetry.attempt, 0)
+        XCTAssertEqual(foregroundRetry.failureNotBefore, .distantPast)
+        XCTAssertEqual(foregroundRetry.notBefore, .distantPast)
+
+        let reject = RelayFrames.retryAfterFailure(RelayFrames.RetryState(), at: start, rejectReason: 2)
+        let foregroundReject = RelayFrames.foregroundActivated(reject)
+        XCTAssertEqual(foregroundReject.attempt, 0)
+        XCTAssertEqual(foregroundReject.failureNotBefore, .distantPast)
+        XCTAssertEqual(foregroundReject.rejectNotBefore, start.addingTimeInterval(60))
+        XCTAssertEqual(foregroundReject.notBefore, start.addingTimeInterval(60))
     }
 }

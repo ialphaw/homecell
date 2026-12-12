@@ -40,7 +40,15 @@ public final class TetherLink: NSObject {
         public var isConnected: Bool { if case .connected = self { return true } else { return false } }
     }
 
-    public weak var delegate: TetherLinkDelegate?
+    public weak var delegate: TetherLinkDelegate? {
+        didSet {
+            guard delegate != nil else { return }
+            queue.async { [weak self] in
+                guard let self, let delegate = self.delegate else { return }
+                delegate.link(self, didChange: self.state)
+            }
+        }
+    }
     public let queue: DispatchQueue
     public private(set) var state: State = .unpaired { didSet { if state != oldValue { delegate?.link(self, didChange: state) } } }
     public var log: (String) -> Void = { print("[link] \($0)") }
@@ -158,6 +166,7 @@ public final class TetherLink: NSObject {
         queue.async {
             self.log("pairing with \(code.deviceName)")
             self.cancelRelaySocket()
+            self.relayRetryState = RelayFrames.RetryState()
             self.store.relay = code.relay
             if code.relay == nil { self.stopRelayForegroundTimer() }
             if code.relay != nil { self.central.stopScan() }
@@ -177,6 +186,7 @@ public final class TetherLink: NSObject {
         queue.async {
             if self.state.isConnected { self.sendNow(MsgType.unpair, Empty()) }
             self.store.relay = nil
+            self.relayRetryState = RelayFrames.RetryState()
             self.relayRetryItem?.cancel(); self.relayRetryItem = nil
             self.stopRelayForegroundTimer()
             self.queue.asyncAfter(deadline: .now() + 0.3) {
@@ -279,10 +289,13 @@ public final class TetherLink: NSObject {
     public func appBecameActive() {
         queue.async {
             if self.store.relay != nil {
+                self.relayRetryState = RelayFrames.foregroundActivated(self.relayRetryState)
                 if Date().timeIntervalSince(self.lastReceivedAt) > 30 {
                     self.reconnectRelayImmediately("relay inactive for over 30 s")
                 } else if self.relaySocket == nil {
                     self.reconnectRelayImmediately("relay socket missing on app activation")
+                } else if self.relayPeerIsUp {
+                    self.startRelayHandshakeIfReady()
                 }
                 return
             }
@@ -485,6 +498,7 @@ public final class TetherLink: NSObject {
         pairing = nil
         store.peerKey = nil
         cancelRelaySocket()
+        stopRelayForegroundTimer()
         store.relay = nil
         disconnect(reason: "pairing rejected")
         central.stopScan()
@@ -606,8 +620,7 @@ public final class TetherLink: NSObject {
                     // The Android phone does not (currently) accept this iPhone. Keep our keys – the Android phone may only be
                     // busy with a test or restoring – but back off instead of retrying every 2 s.
                     delegate?.link(self, didFail: "The Android phone does not recognise this iPhone. If you unpaired it there, pair again.")
-                    if transport == "relay",
-                       RelayFrames.rejectRetryDelay(forReason: Int(reason)) != nil {
+                    if transport == "relay" {
                         retryRelayAfterHandshakeReject(reason: "rejected 2", rejectReason: Int(reason))
                     } else {
                         disconnect(reason: "rejected 2")
@@ -616,8 +629,7 @@ public final class TetherLink: NSObject {
                     }
                     return
                 case 4:
-                    if transport == "relay",
-                       RelayFrames.rejectRetryDelay(forReason: Int(reason)) != nil {
+                    if transport == "relay" {
                         retryRelayAfterHandshakeReject(reason: "peripheral busy", rejectReason: Int(reason))
                     } else {
                         disconnect(reason: "peripheral busy")

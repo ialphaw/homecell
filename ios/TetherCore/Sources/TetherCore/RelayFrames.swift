@@ -3,7 +3,9 @@ import Foundation
 enum RelayFrames {
     struct RetryState: Equatable {
         var attempt = 0
-        var notBefore = Date.distantPast
+        var failureNotBefore = Date.distantPast
+        var rejectNotBefore = Date.distantPast
+        var notBefore: Date { max(failureNotBefore, rejectNotBefore) }
     }
 
     enum Parsed: Equatable {
@@ -49,12 +51,20 @@ enum RelayFrames {
     }
 
     static func retryAfterFailure(_ state: RetryState, at now: Date, rejectReason: Int? = nil) -> RetryState {
-        var notBefore = max(state.notBefore, now.addingTimeInterval(backoffSeconds(forAttempt: state.attempt)))
+        let failureNotBefore = max(state.failureNotBefore,
+                                   now.addingTimeInterval(backoffSeconds(forAttempt: state.attempt)))
+        var rejectNotBefore = state.rejectNotBefore
         if let rejectReason,
            let delay = rejectRetryDelay(forReason: rejectReason) {
-            notBefore = max(notBefore, now.addingTimeInterval(delay))
+            rejectNotBefore = max(rejectNotBefore, now.addingTimeInterval(delay))
         }
-        return RetryState(attempt: state.attempt + 1, notBefore: notBefore)
+        return RetryState(attempt: state.attempt + 1,
+                          failureNotBefore: failureNotBefore,
+                          rejectNotBefore: rejectNotBefore)
+    }
+
+    static func foregroundActivated(_ state: RetryState) -> RetryState {
+        RetryState(attempt: 0, failureNotBefore: .distantPast, rejectNotBefore: state.rejectNotBefore)
     }
 
     static func sessionEstablished() -> RetryState {
