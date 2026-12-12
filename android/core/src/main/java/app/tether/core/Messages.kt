@@ -39,6 +39,7 @@ object T {
     const val CALL_DIAL = "call.dial"; const val CALL_DIALED = "call.dialed"; const val CALL_TAKE = "call.take"
     const val AUDIO_START = "audio.start"; const val AUDIO_STOP = "audio.stop"; const val AUDIO_STATS = "audio.stats"; const val AUDIO_SET = "audio.set"
     const val AUDIO_UPLINK = "audio.uplink"
+    const val RTC = "rtc"
     const val SELFTEST = "selftest"; const val SELFTEST_RESULT = "selftest.result"
     const val NET_GET = "net.get"; const val NET_SET = "net.set"; const val NET_STATE = "net.state"
     const val SMS_DELETE = "sms.delete"; const val SMS_DELETED = "sms.deleted"

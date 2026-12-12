@@ -45,6 +45,7 @@ public enum MsgType {
     public static let callDial = "call.dial", callDialed = "call.dialed", callTake = "call.take"
     public static let audioStart = "audio.start", audioStop = "audio.stop", audioStats = "audio.stats", audioSet = "audio.set"
     public static let audioUplink = "audio.uplink"
+    public static let rtc = "rtc"
     public static let selftest = "selftest", selftestResult = "selftest.result"
     public static let netGet = "net.get", netSet = "net.set", netState = "net.state"
     public static let smsDelete = "sms.delete", smsDeleted = "sms.deleted", callsDelete = "calls.delete", callsDeleted = "calls.deleted"
@@ -396,6 +397,41 @@ public struct AudioStart: Codable, Equatable, Sendable {
 public struct AudioUplink: Codable, Equatable, Sendable {
     public var on: Bool
     public init(on: Bool) { self.on = on }
+}
+
+/// WebRTC offer/answer/candidate/close signaling carried inside the sealed control channel.
+public struct RtcSignal: Codable, Equatable, Sendable {
+    public var k: String
+    public var id: String
+    public var sdp: String?
+    public var c: RtcCandidate?
+
+    public init(k: String, id: String, sdp: String? = nil, c: RtcCandidate? = nil) {
+        self.k = k
+        self.id = id
+        self.sdp = sdp
+        self.c = c
+    }
+
+    public static func isValidID(_ id: String) -> Bool {
+        guard !id.isEmpty, id.utf8.count <= 32 else { return false }
+        return id.utf8.allSatisfy {
+            ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) ||
+            ($0 >= 97 && $0 <= 122) || $0 == 95 || $0 == 45
+        }
+    }
+}
+
+public struct RtcCandidate: Codable, Equatable, Sendable {
+    public var sdpMid: String?
+    public var sdpMLineIndex: Int32
+    public var candidate: String
+
+    public init(sdpMid: String?, sdpMLineIndex: Int32, candidate: String) {
+        self.sdpMid = sdpMid
+        self.sdpMLineIndex = sdpMLineIndex
+        self.candidate = candidate
+    }
 }
 
 /// The Android phone's half of a call's audio statistics, sent after `audio.stop` (shown in the Link log).

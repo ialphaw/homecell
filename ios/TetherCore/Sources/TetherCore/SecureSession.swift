@@ -17,13 +17,21 @@ public enum SessionError: Error, Equatable {
 public final class SecureSession: @unchecked Sendable {
     private let sendKey: SymmetricKey
     private let recvKey: SymmetricKey
+    private let sendRecordKey: Data
+    private let recvRecordKey: Data
     private let lock = NSLock()
     public private(set) var sendCounter: UInt64 = 0
     public private(set) var recvCounter: UInt64 = 0
 
     public init(sendKey: Data, recvKey: Data) {
+        self.sendRecordKey = sendKey
+        self.recvRecordKey = recvKey
         self.sendKey = SymmetricKey(data: sendKey)
         self.recvKey = SymmetricKey(data: recvKey)
+    }
+
+    public func rtcAudioCipher() -> RtcAudioCipher {
+        RtcAudioCipher(sendRecordKey: sendRecordKey, recvRecordKey: recvRecordKey)
     }
 
     static func nonce(_ ctr: UInt64) -> Data {

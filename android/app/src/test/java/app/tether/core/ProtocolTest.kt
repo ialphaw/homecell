@@ -164,6 +164,29 @@ class ProtocolTest {
         for (k in d.indices) assertEquals(dec.getInt(k), d[k].toInt())
     }
 
+    @Test fun rtcAudioVectors() {
+        val audio = vectors.getJSONObject("rtc_audio")
+        val c2pRecordKey = audio.hex("c2p_record_key")
+        val p2cRecordKey = audio.hex("p2c_record_key")
+        assertArrayEquals(audio.hex("c2p_derived_key"), RtcAudioCipher.deriveKey(c2pRecordKey))
+        assertArrayEquals(audio.hex("p2c_derived_key"), RtcAudioCipher.deriveKey(p2cRecordKey))
+
+        // Vectors are client-to-phone: the phone sends with p2c and receives with c2p.
+        val phoneCipher = RtcAudioCipher(sendRecordKey = p2cRecordKey, recvRecordKey = c2pRecordKey)
+        val packets = audio.getJSONArray("packets")
+        assertEquals(3, packets.length())
+        for (i in 0 until packets.length()) {
+            val vector = packets.getJSONObject(i)
+            val (type, plaintext) = phoneCipher.open(vector.hex("packet"))
+            assertEquals(vector.getInt("ctr"), i)
+            assertEquals(
+                if (vector.getString("type") == "audio") RtcPacketType.AUDIO else RtcPacketType.KEEPALIVE,
+                type,
+            )
+            assertArrayEquals(vector.hex("plaintext"), plaintext)
+        }
+    }
+
     @Test fun messagesAndPaging() {
         val m = Message(T.SMS_SEND, JSONObject().put("to", "123").put("body", "سلام"), id = 4)
         val back = Message.parse(m.toJson())

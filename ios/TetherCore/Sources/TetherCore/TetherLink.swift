@@ -35,6 +35,10 @@ public extension TetherLinkDelegate {
     func link(_ link: TetherLink, relayConnectionChanged connected: Bool) {}
 }
 
+public protocol AudioSidePath: AnyObject {
+    func trySendAudio(_ frame: AudioFrame) -> Bool
+}
+
 /// Client side of the Tether link: BLE or relay transport, handshake, sealed records, keepalive and reconnect.
 /// All work happens on `queue`; delegate calls arrive on `queue`.
 public final class TetherLink: NSObject {
@@ -56,10 +60,12 @@ public final class TetherLink: NSObject {
         }
     }
     public let queue: DispatchQueue
+    private let queueContext = DispatchSpecificKey<Bool>()
     public private(set) var state: State = .unpaired { didSet { if state != oldValue { delegate?.link(self, didChange: state) } } }
     public var log: (String) -> Void = { print("[link] \($0)") }
     /// Receives raw relay signaling frames on the link queue.
     public var onRelaySignal: (@Sendable (String) -> Void)?
+    public weak var audioSidePath: AudioSidePath?
 
     private let relaySocketStatusLock = NSLock()
     private var relaySocketOpenSnapshot = false
@@ -102,6 +108,7 @@ public final class TetherLink: NSObject {
     private var outBuffer = Data()
     private var handshake: CentralHandshake?
     private var session: SecureSession?
+    private var rtcCipherCache = RtcAudioCipherCache()
     /// When bytes last arrived from the Android phone (a wake checks that the session still answers).
     private var lastReceivedAt = Date.distantPast
     private var keys: SessionKeys?
@@ -151,6 +158,7 @@ public final class TetherLink: NSObject {
         self.store = store
         self.queue = queue
         super.init()
+        queue.setSpecific(key: queueContext, value: true)
         var opts: [String: Any] = [:]
         if store.relay == nil { opts[CBCentralManagerOptionShowPowerAlertKey] = true }
         #if os(iOS)
@@ -173,6 +181,21 @@ public final class TetherLink: NSObject {
     }
 
     public var isPaired: Bool { store.peerKey != nil }
+    public var currentTransport: String? {
+        onLinkQueue { state.isConnected ? transport : nil }
+    }
+
+    public func rtcAudioCipher() -> RtcAudioCipher? {
+        onLinkQueue {
+            guard state.isConnected, let session else { return nil }
+            return rtcCipherCache.cipher(for: session)
+        }
+    }
+
+    private func onLinkQueue<T>(_ work: () -> T) -> T {
+        if DispatchQueue.getSpecific(key: queueContext) != nil { return work() }
+        return queue.sync(execute: work)
+    }
 
     // MARK: - Public API (any thread)
 
@@ -228,6 +251,7 @@ public final class TetherLink: NSObject {
     public func sendAudio(_ frame: AudioFrame) {
         queue.async {
             guard self.state.isConnected, let session = self.session else { return }
+            if self.transport == "relay", self.audioSidePath?.trySendAudio(frame) == true { return }
             // Drop-late: if the transport is backed up by more than ~100 ms of audio, skip this frame.
             if self.transport == "relay" {
                 if self.relaySendsInFlight > 5 { return }
@@ -237,6 +261,10 @@ public final class TetherLink: NSObject {
             guard let r = try? session.seal(channel: Proto.channelAudio, frame.encoded()) else { return }
             self.write(r.encoded())
         }
+    }
+
+    public func deliverSideAudio(_ frame: AudioFrame) {
+        queue.async { self.delegate?.link(self, didReceiveAudio: frame) }
     }
 
     /// Sends a raw text signaling frame over the current relay WebSocket.
@@ -405,6 +433,7 @@ public final class TetherLink: NSObject {
         }
         channel = nil
         session = nil
+        rtcCipherCache.reset()
         handshake = nil
         keys = nil
         reader = RecordReader()

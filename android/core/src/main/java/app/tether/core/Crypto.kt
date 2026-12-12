@@ -137,8 +137,10 @@ class Hello(val mode: Int, val ephemeral: ByteArray, val nonce: ByteArray, val s
 
 /** AES-256-GCM record layer with strict per-direction counters (protocol §4). Thread-safe. */
 class SecureSession(sendKey: ByteArray, recvKey: ByteArray) {
-    private val sendKey = SecretKeySpec(sendKey, "AES")
-    private val recvKey = SecretKeySpec(recvKey, "AES")
+    private val sendRecordKey = sendKey.copyOf()
+    private val recvRecordKey = recvKey.copyOf()
+    private val sendKey = SecretKeySpec(sendRecordKey, "AES")
+    private val recvKey = SecretKeySpec(recvRecordKey, "AES")
     private val sendLock = Any()
     private val recvLock = Any()
     var sendCounter = 0L; private set
@@ -202,6 +204,9 @@ class SecureSession(sendKey: ByteArray, recvKey: ByteArray) {
         recvCounter = ctr + 1
         Opened.Ok(plain[0].toInt() and 0xff, plain.copyOfRange(1, plain.size), skipped)
     }
+
+    /** Derives the WebRTC side-path cipher from this session's two directional record keys. */
+    fun rtcAudioCipher() = RtcAudioCipher(sendRecordKey, recvRecordKey)
 
     companion object {
         fun nonce(ctr: Long) = ByteArray(4) + Bytes.be64(ctr)

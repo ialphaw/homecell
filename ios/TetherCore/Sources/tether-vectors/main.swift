@@ -2,7 +2,7 @@
 // Usage: swift run tether-vectors <output path>
 import CryptoKit
 import Foundation
-import TetherCore
+@testable import TetherCore
 
 func key(_ label: String) -> P256.KeyAgreement.PrivateKey {
     let scalar = Data(SHA256.hash(data: Data(label.utf8)))
@@ -58,6 +58,32 @@ func handshakeVector(mode: HandshakeMode) -> [String: Any] {
     ]
 }
 
+func rtcAudioVector() -> [String: Any] {
+    let c2pRecordKey = bytes("tether test rtc c2p", 32)
+    let p2cRecordKey = bytes("tether test rtc p2c", 32)
+    let client = RtcAudioCipher(sendRecordKey: c2pRecordKey, recvRecordKey: p2cRecordKey)
+    let audio1 = AudioFrame(codec: .opus, seq: 7, payload: Data([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).encoded()
+    let keepalive = Data()
+    let audio2 = AudioFrame(codec: .opus, seq: 8, payload: Data([11, 12, 13, 14, 15, 16, 17, 18, 19, 20])).encoded()
+    let plaintexts = [audio1, keepalive, audio2]
+    let types: [RtcPacketType] = [.audio, .keepalive, .audio]
+    let packets: [[String: Any]] = zip(types, plaintexts).map { type, plaintext in
+        let counter = client.sendCounter
+        let packet = try! client.seal(type, plaintext)
+        return ["type": type == .audio ? "audio" : "keepalive",
+                "ctr": Int(counter),
+                "plaintext": plaintext.hex,
+                "packet": packet.hex]
+    }
+    return [
+        "c2p_record_key": c2pRecordKey.hex,
+        "p2c_record_key": p2cRecordKey.hex,
+        "c2p_derived_key": RtcAudioCipher.deriveKey(c2pRecordKey).withUnsafeBytes { Data($0).hex },
+        "p2c_derived_key": RtcAudioCipher.deriveKey(p2cRecordKey).withUnsafeBytes { Data($0).hex },
+        "packets": packets,
+    ]
+}
+
 let sP = key("tether test s_P")
 let pairing = PairingCode(peripheralKey: sP.publicKey.x963Representation,
                           token: bytes("tether test token", 16), deviceName: "Android phone · تست")
@@ -65,6 +91,7 @@ let pcm: [Int16] = [0, 1, -1, 100, -100, 1000, -1000, 8000, -8000, 32767, -32768
 let out: [String: Any] = [
     "version": 1,
     "handshakes": [handshakeVector(mode: .pair), handshakeVector(mode: .resume)],
+    "rtc_audio": rtcAudioVector(),
     "pairing_code": ["string": pairing.string, "link": pairing.link, "S_P": pairing.peripheralKey.hex,
                      "token": pairing.token.hex, "name": pairing.deviceName],
     "g711": ["pcm": pcm.map(Int.init), "ulaw": G711.encode(pcm).hex,

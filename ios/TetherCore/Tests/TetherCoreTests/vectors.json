@@ -347,5 +347,31 @@
     "string" : "tether1:BPiBumkbMKCDJlFXF-N0A03uUgFXuUBQRw78P4rwAIMrBPwnPKTQe9zwK3zHUu4mroCUjfMTmSJguDjLjT-ZZpM.k9VBiMNdvA_zm6gM8bX7cw.QW5kcm9pZCBwaG9uZSDCtyDYqtiz2Ko",
     "token" : "93d54188c35dbc0ff39ba80cf1b5fb73"
   },
+  "rtc_audio" : {
+    "c2p_derived_key" : "7438f2d033d8a41e513366cc042d7fbb032194955d37d28ddf42fc2efd4658ae",
+    "c2p_record_key" : "6a6b635e08c0b1b006f85229c69cf1ba74256112b55b44ee25ea637e62589eb4",
+    "p2c_derived_key" : "5bb67f227b9907d7760e6fbd1f7b29fb2d4925abba70dda645a2d416efa9ad5b",
+    "p2c_record_key" : "a93d809fef972e45e40ec13031079eaa3ece96eb2c9ff1f87c543a968e69c1bc",
+    "packets" : [
+      {
+        "ctr" : 0,
+        "packet" : "0100000000000000004bccf7778616a021e1a90caeca3acda975b385425d7a8fc2d98c17b57d",
+        "plaintext" : "0100070102030405060708090a",
+        "type" : "audio"
+      },
+      {
+        "ctr" : 1,
+        "packet" : "020000000000000001694b97ef0e159acdc3348d684cc1843d",
+        "plaintext" : "",
+        "type" : "keepalive"
+      },
+      {
+        "ctr" : 2,
+        "packet" : "010000000000000002fd200d1b2378f344ededa744c464afc7ff6614e7476ece04837e827d39",
+        "plaintext" : "0100080b0c0d0e0f1011121314",
+        "type" : "audio"
+      }
+    ]
+  },
   "version" : 1
 }

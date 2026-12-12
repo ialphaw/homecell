@@ -25,6 +25,7 @@ final class ContractTests: XCTestCase {
         "call.hold": c(CallHold.self), "call.mute": c(CallMute.self), "call.dtmf": c(CallDtmf.self),
         "call.dial": c(CallDial.self), "call.dialed": c(OkResult.self),
         "audio.start": c(AudioStart.self), "audio.stop": c(Empty.self), "audio.stats": c(AudioStats.self), "audio.set": c(AudioSet.self), "audio.uplink": c(AudioUplink.self),
+        "rtc": c(RtcSignal.self),
         "selftest": c(Empty.self), "selftest.result": c(SelftestResult.self),
         "net.get": c(Empty.self), "net.set": c(NetSet.self), "net.state": c(NetState.self),
         "sms.delete": c(SmsDelete.self), "sms.deleted": c(SmsDeleted.self),
