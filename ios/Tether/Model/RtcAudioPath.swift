@@ -15,7 +15,6 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
     struct StatsSnapshot: Sendable {
         var path: String
         var rtcFramesTx: Int
-        var rtcFramesRx: Int
         var relayFramesTx: Int
         var rtcSwitches: Int
     }
@@ -23,7 +22,6 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
     private struct Metrics {
         var path = "relay"
         var rtcFramesTx = 0
-        var rtcFramesRx = 0
         var relayFramesTx = 0
         var rtcSwitches = 0
 
@@ -42,6 +40,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
     @PerceptionIgnored private var sendCipher: RtcAudioCipher?
     @PerceptionIgnored private var sendHealth = RtcHealth()
     @PerceptionIgnored private var metrics = Metrics()
+    @PerceptionIgnored private var pendingRtcFrames: [ReceivedFrameKey: Int] = [:]
 
     @PerceptionIgnored private var peerConnection: RTCPeerConnection?
     @PerceptionIgnored private var peerDelegate: WebRtcPeerDelegate?
@@ -63,6 +62,18 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
     @PerceptionIgnored private var failureReason: String?
 
     private(set) var state: State = .off
+
+    private struct ReceivedFrameKey: Hashable {
+        let codec: UInt8
+        let seq: UInt16
+        let payload: Data
+
+        init(_ frame: AudioFrame) {
+            codec = frame.codec.rawValue
+            seq = frame.seq
+            payload = frame.payload
+        }
+    }
 
     init(link: TetherLink, relayConfig: @escaping @MainActor () -> RelayConfig?) {
         self.link = link
@@ -86,23 +97,23 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         }
 
         lock.lock()
-        if sent {
-            metrics.rtcFramesTx += 1
-            metrics.recordPath("webrtc")
-        } else {
-            metrics.relayFramesTx += 1
-            metrics.recordPath("relay")
+        if attemptID == sendAttemptID {
+            if sent {
+                metrics.rtcFramesTx += 1
+                metrics.recordPath("webrtc")
+            } else {
+                metrics.relayFramesTx += 1
+                metrics.recordPath("relay")
+            }
         }
         lock.unlock()
-        _ = attemptID // The packet was sent (or rejected) on this exact channel snapshot.
         return sent
     }
 
     func statsSnapshot() -> StatsSnapshot {
         lock.lock(); defer { lock.unlock() }
         return StatsSnapshot(path: metrics.path, rtcFramesTx: metrics.rtcFramesTx,
-                             rtcFramesRx: metrics.rtcFramesRx, relayFramesTx: metrics.relayFramesTx,
-                             rtcSwitches: metrics.rtcSwitches)
+                             relayFramesTx: metrics.relayFramesTx, rtcSwitches: metrics.rtcSwitches)
     }
 
     @MainActor func start() {
@@ -113,7 +124,10 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         hasBeenHealthy = false
         routeName = "unknown"
         failureReason = nil
-        lock.lock(); metrics = Metrics(); lock.unlock()
+        lock.lock()
+        metrics = Metrics()
+        pendingRtcFrames.removeAll(keepingCapacity: true)
+        lock.unlock()
         beginAttempt()
     }
 
@@ -151,7 +165,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
                 pendingRemoteCandidates.append(candidate)
             }
         case "bye":
-            failAttempt(signal.id, reason: "The Android phone closed the WebRTC connection")
+            failAttempt(signal.id, reason: "The Android phone closed the WebRTC connection", sendBye: false)
         default:
             break
         }
@@ -185,10 +199,10 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
 
         let startedAt = Self.monotonicMilliseconds()
         monitorTask = Task { @MainActor [weak self] in await self?.monitor(id: id, startedAt: startedAt) }
-        setupTask = Task { @MainActor [weak self] in await self?.setup(id: id, cipher: cipher) }
+        setupTask = Task { @MainActor [weak self] in await self?.setup(id: id) }
     }
 
-    @MainActor private func setup(id: String, cipher: RtcAudioCipher) async {
+    @MainActor private func setup(id: String) async {
         guard isCurrent(id) else { return }
         let config = relayConfig()
         let servers: [RTCIceServer]
@@ -242,7 +256,6 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         } catch {
             failAttempt(id, reason: error.localizedDescription)
         }
-        _ = cipher
     }
 
     @MainActor private func monitor(id: String, startedAt: Int64) async {
@@ -360,10 +373,20 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
             lock.lock()
             guard sendAttemptID == id else { lock.unlock(); return }
             sendHealth.received(at: now)
-            metrics.rtcFramesRx += 1
+            pendingRtcFrames[ReceivedFrameKey(frame), default: 0] += 1
+            metrics.recordPath("webrtc")
             lock.unlock()
             link.deliverSideAudio(frame)
         }
+    }
+
+    func consumeRtcFrame(_ frame: AudioFrame) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let key = ReceivedFrameKey(frame)
+        guard let count = pendingRtcFrames[key] else { return false }
+        if count == 1 { pendingRtcFrames.removeValue(forKey: key) }
+        else { pendingRtcFrames[key] = count - 1 }
+        return true
     }
 
     private func sendKeepalive(id: String) {
@@ -382,10 +405,10 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         failureReason = "ICE connection failed"
     }
 
-    @MainActor private func failAttempt(_ id: String, reason: String) {
+    @MainActor private func failAttempt(_ id: String, reason: String, sendBye: Bool = true) {
         guard currentID == id else { return }
         LinkJournal.shared.add("call audio: WebRTC path failed: \(reason)")
-        closeAttempt(sendBye: true)
+        closeAttempt(sendBye: sendBye)
         state = .relay
         scheduleRetry()
     }

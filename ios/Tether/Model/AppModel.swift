@@ -78,8 +78,13 @@ final class AppModel {
         guard !runningTests && !demoMode else { return .android }
         return ContactsSource(rawValue: UserDefaults.standard.string(forKey: ContactsSource.key) ?? "") ?? .iphone
     }
+    private static var initialWebRTCCallAudio: Bool {
+        guard !runningTests && !demoMode else { return true }
+        return AppPreferences.webrtcCallAudio
+    }
     @PerceptionIgnored let link: TetherLink
     @PerceptionIgnored let routeTest: RouteTestRunner
+    @PerceptionIgnored lazy var rtcAudioPath = RtcAudioPath(link: link) { [weak self] in self?.identity.relay }
     /// The Android phone's contacts in this iPhone's Contacts (Link › Numbers in other apps; off by default).
     @PerceptionIgnored lazy var contactsMirror: ContactsMirror = {
         let m = ContactsMirror()
@@ -104,7 +109,7 @@ final class AppModel {
     /// The last result of the Debug developer row's echo test (Link tab).
     var extensionLine: String?
     @PerceptionIgnored lazy var calls = CallController(model: self)
-    @PerceptionIgnored lazy var audio = CallAudio(model: self, link: link)
+    @PerceptionIgnored lazy var audio = CallAudio(model: self, link: link, rtcAudioPath: rtcAudioPath)
 
     private(set) var linkState: TetherLink.State = .unpaired
     var relaySocketConnected = false
@@ -119,6 +124,16 @@ final class AppModel {
             if newValue == .iphone { disableContactsMirrorIfNeeded() }
             rebuildIndex()
             if newValue == .iphone { requestPhoneContactsAccess() }
+        }
+    }
+    private var storedWebRTCCallAudio = AppModel.initialWebRTCCallAudio
+    var webrtcCallAudio: Bool {
+        get { Self.runningTests || Self.demoMode ? true : storedWebRTCCallAudio }
+        set {
+            guard !Self.runningTests && !Self.demoMode else { return }
+            storedWebRTCCallAudio = newValue
+            AppPreferences.webrtcCallAudio = newValue
+            if !newValue { rtcAudioPath.stop() }
         }
     }
     private(set) var phoneContacts = PhoneContacts()
@@ -216,6 +231,7 @@ final class AppModel {
             }
         }
         extensionPort = LinkExtensionPort(link: link)
+        link.audioSidePath = rtcAudioPath
         phoneContacts.onReload = { [weak self] in self?.reloadPhoneContacts() }
         phoneContacts.onContactsChanged = { [weak self] in self?.rebuildIndex() }
         if let barkStore = identity as? BarkKeyStorage {
@@ -575,6 +591,7 @@ final class AppModel {
     /// Unit tests only: start from the given snapshot with no sync in progress.
     func resetForTests(_ snapshot: Snapshot = Snapshot()) {
         precondition(AppModel.runningTests)
+        rtcAudioPath.stop()
         if linkState.isConnected { linkChanged(.searching) }
         linkState = .unpaired; relaySocketConnected = false; hasLiveStatus = false; sentForTests = nil; pendingRead = [:]
         activeCalls = [:]; remoteCalls = []; extensionPort.inCall = false
@@ -920,7 +937,12 @@ final class AppModel {
         let wasConnected = linkState.isConnected
         linkState = s
         AppEvents.shared.add("link state: \(s.reportName)")
-        if case .connected(let t) = s { extensionPort.transport = t }
+        if case .connected(let t) = s {
+            extensionPort.transport = t
+            if t != "relay" { rtcAudioPath.stop() }
+        } else {
+            rtcAudioPath.stop()
+        }
         if s.isConnected && !wasConnected {
             // Before the sync: it carries what the extensions speak.
             extensionPort.isUp = true
@@ -1089,16 +1111,24 @@ final class AppModel {
                 for c in l.calls { updateCall(c) }
                 calls.reconcile(with: l.calls)
                 remoteCalls = calls.remote.values.sorted { $0.cid < $1.cid }
+                if activeCalls.isEmpty { rtcAudioPath.stop() }
             case MsgType.callDialed:
                 let r = try Control.body(OkResult.self, from: payload)
                 if !r.ok { calls.dialFailed(r.err ?? "") ; lastError = String(localized: "Call failed") + (r.err.map { ": \($0)" } ?? "") }
                 else { calls.dialAccepted() }
             case MsgType.audioStart:
                 audio.configure(try Control.body(AudioStart.self, from: payload))
+                if link.currentTransport == "relay", webrtcCallAudio { rtcAudioPath.start() }
+                else { rtcAudioPath.stop() }
             case MsgType.audioUplink:
                 audio.setPhoneTakesUplink(try Control.body(AudioUplink.self, from: payload).on)
             case MsgType.audioStop:
+                rtcAudioPath.stop()
                 audio.remoteStopped()
+            case MsgType.rtc:
+                let signal = try Control.body(RtcSignal.self, from: payload)
+                guard RtcSignal.isValidID(signal.id) else { break }
+                rtcAudioPath.receive(signal)
             case MsgType.audioStats:
                 LinkJournal.shared.add("Android phone call audio: " + (try Control.body(AudioStats.self, from: payload)).summary)
             case MsgType.netState:
@@ -1141,6 +1171,7 @@ final class AppModel {
     private func updateCall(_ c: CallInfo) {
         if c.isEnded { activeCalls[c.cid] = nil } else { activeCalls[c.cid] = c }
         extensionPort.inCall = !activeCalls.isEmpty
+        if activeCalls.isEmpty { rtcAudioPath.stop() }
         calls.handle(c)
         remoteCalls = calls.remote.values.sorted { $0.cid < $1.cid }
         #if DEBUG

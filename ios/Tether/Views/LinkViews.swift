@@ -333,6 +333,11 @@ private struct RelaySettingsSection: View {
                 ? String(localized: "Connected") : String(localized: "Not connected"))
             LabeledContent("A52 online", value: model.linkState.isConnected
                 ? String(localized: "Yes") : String(localized: "No"))
+            Toggle("WebRTC call audio", isOn: Binding(
+                get: { model.webrtcCallAudio },
+                set: { model.webrtcCallAudio = $0 }
+            ))
+            .accessibilityIdentifier("link.relay.webrtcCallAudio")
             NavigationLink("Route test (experiment)") { RouteTestView() }
                 .disabled(!model.relaySocketConnected)
             TextField("Bark device key", text: Binding(

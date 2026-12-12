@@ -89,9 +89,8 @@ final class RouteTestRunner {
     @PerceptionIgnored private let link: TetherLink
     @PerceptionIgnored private let pathMonitor = NWPathMonitor()
     @PerceptionIgnored private var pathMonitorStarted = false
-    @PerceptionIgnored private var factory: RTCPeerConnectionFactory?
-    @PerceptionIgnored private var peerDelegate: RouteTestPeerDelegate?
-    @PerceptionIgnored private var dataDelegate: RouteTestDataChannelDelegate?
+    @PerceptionIgnored private var peerDelegate: WebRtcPeerDelegate?
+    @PerceptionIgnored private var dataDelegate: WebRtcDataChannelDelegate?
     @PerceptionIgnored private var peerConnection: RTCPeerConnection?
     @PerceptionIgnored private var dataChannel: RTCDataChannel?
     @PerceptionIgnored private var currentPhase: Phase?
@@ -242,12 +241,11 @@ final class RouteTestRunner {
         let id = currentID ?? UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         var route = "unknown"
         do {
-            let iceServers = try await fetchTurnServers(config: config)
+            let iceServers = try await WebRtcSupport.fetchTurnServers(config: config)
             try createPeerConnection(iceServers: iceServers, relayOnly: relayOnly, id: id)
             guard let pc = peerConnection else { throw RouteTestError.peerConnectionUnavailable }
-            let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
-            let offer = try await createOffer(pc, constraints: constraints)
-            try await setLocalDescription(offer, on: pc)
+            let offer = try await WebRtcSupport.createOffer(on: pc)
+            try await WebRtcSupport.setLocalDescription(offer, on: pc)
             let sdp = pc.localDescription?.sdp ?? offer.sdp
             offerSentAtMs = Self.monotonicMilliseconds()
             guard sendSignal(["t": "sig", "k": "offer", "id": id, "sdp": sdp, "relayOnly": relayOnly]) else {
@@ -324,93 +322,58 @@ final class RouteTestRunner {
     }
 
     private func createPeerConnection(iceServers: [RTCIceServer], relayOnly: Bool, id: String) throws {
-        let factory = self.factory ?? RTCPeerConnectionFactory()
-        self.factory = factory
-        let configuration = RTCConfiguration()
-        configuration.iceServers = iceServers
-        configuration.iceTransportPolicy = relayOnly ? .relay : .all
-        let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
-        let delegate = RouteTestPeerDelegate(owner: self, id: id)
-        guard let pc = factory.peerConnection(with: configuration, constraints: constraints, delegate: delegate) else {
+        let delegate = WebRtcPeerDelegate(
+            iceStateChanged: { [weak self] state in
+                guard state == .failed else { return }
+                Task { @MainActor [weak self] in self?.peerConnectionFailed(id: id) }
+            },
+            candidateGenerated: { [weak self] candidate in
+                let signal = RouteTestCandidateSignal(sdpMid: candidate.sdpMid ?? "",
+                                                      sdpMLineIndex: candidate.sdpMLineIndex,
+                                                      candidate: candidate.sdp)
+                Task { @MainActor [weak self] in self?.candidateGenerated(id: id, candidate: signal) }
+            })
+        let policy: RTCIceTransportPolicy = relayOnly ? .relay : .all
+        guard let pc = WebRtcSupport.peerConnection(iceServers: iceServers, policy: policy, delegate: delegate) else {
             throw RouteTestError.peerConnectionUnavailable
         }
         peerDelegate = delegate
         peerConnection = pc
-        let dataConfig = RTCDataChannelConfiguration()
-        dataConfig.isOrdered = false
-        dataConfig.maxRetransmits = 0
-        guard let channel = pc.dataChannel(forLabel: "probe", configuration: dataConfig) else {
+        guard let channel = WebRtcSupport.unreliableDataChannel(on: pc, label: "probe") else {
             throw RouteTestError.dataChannelUnavailable
         }
-        let channelDelegate = RouteTestDataChannelDelegate(owner: self, id: id)
+        let channelDelegate = WebRtcDataChannelDelegate(
+            stateChanged: { [weak self] channel in
+                let open = channel.readyState == .open
+                Task { @MainActor [weak self] in self?.channelStateChanged(id: id, isOpen: open) }
+            },
+            messageReceived: { [weak self] _, buffer in
+                let data = buffer.data as Data
+                let isBinary = buffer.isBinary
+                Task { @MainActor [weak self] in
+                    self?.channelMessageReceived(id: id, data: data, isBinary: isBinary)
+                }
+            })
         dataDelegate = channelDelegate
         dataChannel = channel
         channel.delegate = channelDelegate
     }
 
-    private func createOffer(_ pc: RTCPeerConnection, constraints: RTCMediaConstraints) async throws -> RTCSessionDescription {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<RTCSessionDescription, Error>) in
-            pc.offer(for: constraints) { description, error in
-                if let error { continuation.resume(throwing: error) }
-                else if let description { continuation.resume(returning: description) }
-                else { continuation.resume(throwing: RouteTestError.offerUnavailable) }
-            }
-        }
-    }
-
-    private func setLocalDescription(_ description: RTCSessionDescription, on pc: RTCPeerConnection) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            pc.setLocalDescription(description) { error in
-                if let error { continuation.resume(throwing: error) }
-                else { continuation.resume() }
-            }
-        }
-    }
-
     private func setRemoteAnswer(_ sdp: String, id: String) {
         guard id == currentID, let pc = peerConnection else { return }
         let answer = RTCSessionDescription(type: .answer, sdp: sdp)
-        pc.setRemoteDescription(answer) { [weak self] error in
-            Task { @MainActor [weak self] in
+        Task { @MainActor [weak self] in
+            do {
+                try await WebRtcSupport.setRemoteDescription(answer, on: pc)
                 guard let self, self.currentID == id else { return }
-                if let error {
-                    self.peerFailureReason = error.localizedDescription
-                    return
-                }
                 self.remoteDescriptionSet = true
                 let candidates = self.pendingRemoteCandidates
                 self.pendingRemoteCandidates.removeAll(keepingCapacity: true)
-                for candidate in candidates { self.peerConnection?.add(candidate) }
+                for candidate in candidates { try await self.peerConnection?.add(candidate) }
+            } catch {
+                self?.peerFailureReason = error.localizedDescription
             }
         }
-    }
-
-    private func fetchTurnServers(config: RelayConfig) async throws -> [RTCIceServer] {
-        let root = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: "\(root)/v1/rooms/\(config.room)/turn?role=client") else {
-            throw RouteTestError.invalidTurnURL
-        }
-        var request = URLRequest(url: url, timeoutInterval: 15)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(config.clientSecret)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let response = response as? HTTPURLResponse else { throw RouteTestError.turnResponse }
-        guard (200..<300).contains(response.statusCode) else {
-            throw RouteTestError.turnHTTP(response.statusCode)
-        }
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let entries = object["iceServers"] as? [[String: Any]] else {
-            throw RouteTestError.turnResponse
-        }
-        let servers = entries.compactMap { entry -> RTCIceServer? in
-            let urls = entry["urls"] as? [String] ?? (entry["urls"] as? String).map { [$0] } ?? []
-            guard !urls.isEmpty else { return nil }
-            return RTCIceServer(urlStrings: urls,
-                                username: entry["username"] as? String,
-                                credential: entry["credential"] as? String)
-        }
-        guard !servers.isEmpty else { throw RouteTestError.turnResponse }
-        return servers
     }
 
     private func flushLocalCandidates(id: String) {
@@ -461,37 +424,7 @@ final class RouteTestRunner {
     }
 
     private func selectedRoute(from pc: RTCPeerConnection) async -> String? {
-        await withCheckedContinuation { continuation in
-            pc.statistics { report in
-                continuation.resume(returning: Self.route(from: report))
-            }
-        }
-    }
-
-    nonisolated private static func route(from report: RTCStatisticsReport) -> String? {
-        let stats = Array(report.statistics.values)
-        let candidateByID = Dictionary(uniqueKeysWithValues: stats
-            .filter { $0.type == "local-candidate" || $0.type == "remote-candidate" }
-            .map { ($0.id, $0) })
-        guard let pair = stats.first(where: { stat in
-            guard stat.type == "candidate-pair",
-                  valueString(stat.values["state"]) == "succeeded" else { return false }
-            return valueBool(stat.values["selected"]) || valueBool(stat.values["nominated"])
-        }),
-        let localID = valueString(pair.values["localCandidateId"]),
-        let remoteID = valueString(pair.values["remoteCandidateId"]),
-        let local = candidateByID[localID],
-        let remote = candidateByID[remoteID] else { return nil }
-
-        let localType = valueString(local.values["candidateType"]) ?? "unknown"
-        let localProtocol = valueString(local.values["protocol"]) ?? "unknown"
-        let remoteType = valueString(remote.values["candidateType"]) ?? "unknown"
-        let remoteProtocol = valueString(remote.values["protocol"]) ?? "unknown"
-        var route = "\(localType)/\(localProtocol) -> \(remoteType)/\(remoteProtocol)"
-        if localType == "relay", let relayProtocol = valueString(local.values["relayProtocol"]), !relayProtocol.isEmpty {
-            route += " via \(relayProtocol)"
-        }
-        return route
+        await WebRtcSupport.selectedRoute(from: pc)?.description
     }
 
     private func closePeerConnection() {
@@ -558,94 +491,24 @@ final class RouteTestRunner {
         DispatchTime.now().uptimeNanoseconds / 1_000_000
     }
 
-    nonisolated private static func valueString(_ value: NSObject?) -> String? {
-        value as? String
-    }
-
-    nonisolated private static func valueBool(_ value: NSObject?) -> Bool {
-        (value as? NSNumber)?.boolValue ?? false
-    }
 }
 
 private enum RouteTestError: LocalizedError {
-    case invalidTurnURL
-    case turnResponse
-    case turnHTTP(Int)
     case relayDisconnected
     case peerConnectionUnavailable
     case dataChannelUnavailable
-    case offerUnavailable
     case openTimedOut
     case peerFailure(String)
 
     var errorDescription: String? {
         switch self {
-        case .invalidTurnURL: "Invalid TURN endpoint"
-        case .turnResponse: "Invalid TURN response"
-        case .turnHTTP(let status): "TURN request failed (HTTP \(status))"
         case .relayDisconnected: "Relay disconnected before the offer was sent"
         case .peerConnectionUnavailable: "Could not create the WebRTC connection"
         case .dataChannelUnavailable: "Could not create the probe data channel"
-        case .offerUnavailable: "Could not create a WebRTC offer"
         case .openTimedOut: "Data channel did not open within 15 seconds"
         case .peerFailure(let reason): reason
         }
     }
 }
 
-private final class RouteTestPeerDelegate: NSObject, RTCPeerConnectionDelegate, @unchecked Sendable {
-    private weak var owner: RouteTestRunner?
-    private let id: String
 
-    init(owner: RouteTestRunner, id: String) {
-        self.owner = owner
-        self.id = id
-    }
-
-    func peerConnection(_ peerConnection: RTCPeerConnection, didChange stateChanged: RTCSignalingState) {}
-    func peerConnection(_ peerConnection: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
-    func peerConnection(_ peerConnection: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
-    func peerConnectionShouldNegotiate(_ peerConnection: RTCPeerConnection) {}
-    func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceConnectionState) {
-        guard newState == .failed else { return }
-        let owner = owner
-        let id = id
-        Task { @MainActor [weak owner] in owner?.peerConnectionFailed(id: id) }
-    }
-    func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceGatheringState) {}
-    func peerConnection(_ peerConnection: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {
-        let signal = RouteTestCandidateSignal(sdpMid: candidate.sdpMid ?? "",
-                                              sdpMLineIndex: candidate.sdpMLineIndex,
-                                              candidate: candidate.sdp)
-        let owner = owner
-        let id = id
-        Task { @MainActor [weak owner] in owner?.candidateGenerated(id: id, candidate: signal) }
-    }
-    func peerConnection(_ peerConnection: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
-    func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {}
-}
-
-private final class RouteTestDataChannelDelegate: NSObject, RTCDataChannelDelegate, @unchecked Sendable {
-    private weak var owner: RouteTestRunner?
-    private let id: String
-
-    init(owner: RouteTestRunner, id: String) {
-        self.owner = owner
-        self.id = id
-    }
-
-    func dataChannelDidChangeState(_ dataChannel: RTCDataChannel) {
-        let open = dataChannel.readyState == .open
-        let owner = owner
-        let id = id
-        Task { @MainActor [weak owner] in owner?.channelStateChanged(id: id, isOpen: open) }
-    }
-
-    func dataChannel(_ dataChannel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
-        let data = buffer.data as Data
-        let isBinary = buffer.isBinary
-        let owner = owner
-        let id = id
-        Task { @MainActor [weak owner] in owner?.channelMessageReceived(id: id, data: data, isBinary: isBinary) }
-    }
-}

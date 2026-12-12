@@ -3,6 +3,13 @@
 
 "Relay" = "Relay";
 "Relay connection" = "Relay connection";
+"WebRTC call audio" = "WebRTC call audio";
+"Audio: relay" = "Audio: relay";
+"Audio: WebRTC · direct" = "Audio: WebRTC · direct";
+"Audio: WebRTC · via TURN (udp)" = "Audio: WebRTC · via TURN (udp)";
+"Audio: WebRTC · via TURN (tcp)" = "Audio: WebRTC · via TURN (tcp)";
+"Audio: WebRTC · via TURN (tls)" = "Audio: WebRTC · via TURN (tls)";
+"Audio: WebRTC · checking" = "Audio: WebRTC · checking";
 "Route test (experiment)" = "Route test (experiment)";
 "Compares the relay WebSocket baseline with the best WebRTC route and TURN-only WebRTC." = "Compares the relay WebSocket baseline with the best WebRTC route and TURN-only WebRTC.";
 "Start route test" = "Start route test";

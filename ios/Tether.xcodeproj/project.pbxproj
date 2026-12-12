@@ -65,6 +65,8 @@
 		D72AB016847427FC1CDBCA98 /* PhoneViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8299BCD38C963DC339407E1 /* PhoneViews.swift */; };
 		DD4F064FFAF7B5A78E852ECD /* Perception in Frameworks */ = {isa = PBXBuildFile; productRef = B5D85145A58297617EC1837B /* Perception */; };
 		A2B0D310D0C7408FB8A10001 /* RouteTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B0D310D0C7408FB8A10002 /* RouteTest.swift */; };
+		B70D9A25AE4C3917F5E04E5D /* RtcAudioPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70D9A25AE4C3917F5E04E5F /* RtcAudioPath.swift */; };
+		B70D9A25AE4C3917F5E04E60 /* WebRtcSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70D9A25AE4C3917F5E04E61 /* WebRtcSupport.swift */; };
 		A2B0D310D0C7408FB8A10003 /* RouteTestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B0D310D0C7408FB8A10004 /* RouteTestView.swift */; };
 		A2B0D310D0C7408FB8A10005 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = A2B0D310D0C7408FB8A10007 /* WebRTC */; };
 		E06F9F6D2BCCEDFDF25B438B /* UITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA61731764D0BD434A1ADA3 /* UITestSupport.swift */; };
@@ -171,6 +173,8 @@
 		FA9C6AACFABF4EA19DBC8BFA /* ThreadEndTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadEndTests.swift; sourceTree = "<group>"; };
 		FE2741A875314A0305E68074 /* MicrophoneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicrophoneTests.swift; sourceTree = "<group>"; };
 		A2B0D310D0C7408FB8A10002 /* RouteTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteTest.swift; sourceTree = "<group>"; };
+		B70D9A25AE4C3917F5E04E5F /* RtcAudioPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RtcAudioPath.swift; sourceTree = "<group>"; };
+		B70D9A25AE4C3917F5E04E61 /* WebRtcSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRtcSupport.swift; sourceTree = "<group>"; };
 		A2B0D310D0C7408FB8A10004 /* RouteTestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteTestView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -346,6 +350,8 @@
 			children = (
 				27B65CC0FCBA237E0DB09A99 /* AppModel.swift */,
 				A2B0D310D0C7408FB8A10002 /* RouteTest.swift */,
+				B70D9A25AE4C3917F5E04E5F /* RtcAudioPath.swift */,
+				B70D9A25AE4C3917F5E04E61 /* WebRtcSupport.swift */,
 				1F9D8460A3567B375CDCF227 /* CallSim.swift */,
 				C0FEECE0003BC61F76A0EAD2 /* Compat.swift */,
 				6AF685271250AFA99E5FE18D /* ContactImport.swift */,
@@ -565,6 +571,8 @@
 			files = (
 				A6CC9975EFEB03431DC3A4AD /* AppModel.swift in Sources */,
 				A2B0D310D0C7408FB8A10001 /* RouteTest.swift in Sources */,
+				B70D9A25AE4C3917F5E04E5D /* RtcAudioPath.swift in Sources */,
+				B70D9A25AE4C3917F5E04E60 /* WebRtcSupport.swift in Sources */,
 				C576804291F0EE67B09C8D12 /* CallAudio.swift in Sources */,
 				F5C87C5424AE219E0C83D698 /* CallController.swift in Sources */,
 				C88E157636357DF6C84662CB /* CallIntents.swift in Sources */,

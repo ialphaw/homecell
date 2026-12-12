@@ -101,6 +101,10 @@ struct InCallView: View {
                 .font(.system(size: 17))
                 .opacity(0.75)
                 .accessibilityIdentifier("incall.status")
+            if let audioPathText {
+                audioPathText.font(.footnote).opacity(0.75)
+                    .accessibilityIdentifier("incall.audioPath")
+            }
             if CallAudioNotice.forCall(state: call.state, helper: model.status?.helper) == .needsWifi {
                 // The Android phone's audio helper is down and cannot start without Wi-Fi: the call has no audio at all.
                 Label("No call audio: turn on Wi-Fi on the Android phone for a moment.", systemImage: "speaker.slash.fill")
@@ -116,6 +120,23 @@ struct InCallView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var audioPathText: Text? {
+        switch model.rtcAudioPath.state {
+        case .off:
+            return nil
+        case .connecting, .relay:
+            return Text("Audio: relay")
+        case .webrtc(let route):
+            switch route {
+            case "direct": return Text("Audio: WebRTC · direct")
+            case "via TURN (udp)": return Text("Audio: WebRTC · via TURN (udp)")
+            case "via TURN (tcp)": return Text("Audio: WebRTC · via TURN (tcp)")
+            case "via TURN (tls)": return Text("Audio: WebRTC · via TURN (tls)")
+            default: return Text("Audio: WebRTC · checking")
+            }
+        }
     }
 
     private func controls(_ call: CallScreen) -> some View {

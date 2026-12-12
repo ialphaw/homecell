@@ -3,6 +3,15 @@ import Foundation
 import Security
 import TetherCore
 
+enum AppPreferences {
+    private static let webrtcCallAudioKey = "webrtcCallAudio"
+
+    static var webrtcCallAudio: Bool {
+        get { UserDefaults.standard.object(forKey: webrtcCallAudioKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: webrtcCallAudioKey) }
+    }
+}
+
 /// Throwaway identity for demo mode: never paired, nothing stored.
 final class MemoryIdentityStore: IdentityStore, BarkKeyStorage {
     private let key = P256.KeyAgreement.PrivateKey()
