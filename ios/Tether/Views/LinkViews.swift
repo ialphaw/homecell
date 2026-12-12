@@ -63,6 +63,10 @@ struct LinkView: View {
                     }
                 }
 
+                if model.identity.relay != nil {
+                    RelaySettingsSection().id("relay")
+                }
+
                 SigningSection()
 
                 if let s = model.status {
@@ -303,7 +307,9 @@ struct LinkView: View {
 
     private var stateLine: String {
         switch model.linkState {
-        case .connected(let t): String(localized: "Connected over \(t == "l2cap" ? "L2CAP" : "GATT")")
+        case .connected(let t):
+            let name = t == "relay" ? String(localized: "Relay") : (t == "l2cap" ? "L2CAP" : "GATT")
+            return String(localized: "Connected over \(name)")
         case .connecting, .handshaking: String(localized: "Connecting…")
         case .searching: model.isPaired ? String(localized: "Searching for Android phone…") : String(localized: "Not paired")
         case .poweredOff: String(localized: "Bluetooth is off")
@@ -312,6 +318,107 @@ struct LinkView: View {
         }
     }
 }
+
+private struct RelaySettingsSection: View {
+    @Environment(\.appModel) private var model
+
+    var body: some View {
+        Section {
+            LabeledContent("Relay connection", value: model.relaySocketConnected
+                ? String(localized: "Connected") : String(localized: "Not connected"))
+            LabeledContent("A52 online", value: model.linkState.isConnected
+                ? String(localized: "Yes") : String(localized: "No"))
+            TextField("Bark device key", text: Binding(
+                get: { model.barkDeviceKey },
+                set: { model.setBarkDeviceKey($0) }
+            ))
+            .keyboardType(.asciiCapable)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .accessibilityIdentifier("link.relay.barkDevice")
+            if !model.barkDeviceKey.isEmpty && !RelayExtension.isValidDeviceKey(model.barkDeviceKey) {
+                Text("Use 1–64 letters, numbers, hyphens, or underscores.")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+
+            HStack(spacing: 8) {
+                Text("Bark encryption key")
+                Spacer(minLength: 8)
+                Text(model.barkEncryptionKey.isEmpty ? "—" : model.barkEncryptionKey)
+                    .font(.system(.body, design: .monospaced))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .textSelection(.enabled)
+                    .environment(\.layoutDirection, .leftToRight)
+                Button("Copy") {
+                    UIPasteboard.general.string = model.barkEncryptionKey
+                    model.flash(String(localized: "Copied"))
+                }
+                .disabled(model.barkEncryptionKey.isEmpty)
+                .buttonStyle(.borderless)
+            }
+            Text("Bark › Settings › Encryption: AES-256-CBC, paste this key")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            Button {
+                model.sendBarkConfiguration()
+            } label: {
+                if model.relayBarkPending { ProgressView() } else { Text("Send to Android phone") }
+            }
+            .disabled(!model.linkState.isConnected || model.relayBarkPending
+                      || !RelayExtension.isValidDeviceKey(model.barkDeviceKey)
+                      || !RelayExtension.isValidEncryptionKey(model.barkEncryptionKey))
+            .accessibilityIdentifier("link.relay.sendBark")
+            if let result = model.relayBarkResult {
+                Text(result.ok ? "Bark settings saved" : "Could not save Bark settings: \(errorDescription(result.error ?? "unknown"))")
+                    .font(.footnote)
+                    .foregroundStyle(result.ok ? Color.green : Color.red)
+            }
+
+            Button {
+                model.sendTestPush()
+            } label: {
+                if model.relayTestPending { ProgressView() } else { Text("Test push") }
+            }
+            .disabled(!model.linkState.isConnected || model.relayTestPending)
+            .accessibilityIdentifier("link.relay.testPush")
+            if let result = model.relayTestResult {
+                if result.sent {
+                    Text("Test push sent (HTTP \(result.status)).")
+                        .font(.footnote)
+                        .foregroundStyle(.green)
+                } else if let error = result.error {
+                    Text("Test push failed: \(errorDescription(error))")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                } else {
+                    Text("Test push failed (HTTP \(result.status)).")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+        } header: {
+            Text("Relay")
+        }
+        .onAppear { model.ensureBarkEncryptionKey() }
+    }
+
+    private func errorDescription(_ code: String) -> String {
+        switch code {
+        case "bad_device": return String(localized: "The Bark device key is invalid.")
+        case "bad_key": return String(localized: "The Bark encryption key is invalid.")
+        case "not_connected": return String(localized: "The Android phone is not connected.")
+        case "link_disconnected": return String(localized: "The link closed before the Android phone replied.")
+        case "not_configured": return String(localized: "Configure Bark on the Android phone first.")
+        case "timeout": return String(localized: "The Bark test push timed out.")
+        case "dry": return String(localized: "Test push is unavailable in dry mode.")
+        default: return String(localized: "Error from Android phone: \(code)")
+        }
+    }
+}
+
 
 /// The audio helper can be running even when the carrier call carries audio in only one direction.
 private struct FirstCallView: View {

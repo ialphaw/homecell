@@ -69,6 +69,7 @@ final class Router {
     /// tel: / telprompt: (as the default calling app), tether:// call links and tether://pair links. Any web page
     /// can open these, so they never dial or pair by themselves: the owner confirms.
     func open(url: URL) {
+        if url.scheme?.lowercased() == "tether", url.host?.lowercased() == "open" { return }
         if PairingCode.isPairLink(url.absoluteString) {
             tab = .link
             // Never log the link: it holds the pairing token.

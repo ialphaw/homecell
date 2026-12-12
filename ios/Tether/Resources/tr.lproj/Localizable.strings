@@ -353,6 +353,29 @@
 "Ask every time" = "Her seferinde sor";
 "Calls from Contacts, Favourites, Messages, links and Shortcuts go out on this SIM. The Keypad starts on it, and Recents calls back on the SIM the call used. Phone's default: the SIM chosen in your conversation with that number, else the Android phone's default for calls." = "Kişiler, Favoriler, Mesajlar, bağlantılar ve Kestirmeler'den yapılan aramalar bu SIM ile yapılır. Tuş Takımı bu SIM ile açılır; Son Aramalar ise aramanın yapıldığı SIM ile geri arar. Telefonun varsayılanı: o numarayla olan sohbette seçilen SIM, yoksa Android telefonun aramalar için varsayılan SIM'i.";
 "Choose the SIM for this call." = "Bu arama için SIM seçin.";
+"Relay" = "Relay";
+"Relay connection" = "Relay connection";
+"Not connected" = "Not connected";
+"A52 online" = "A52 online";
+"Bark device key" = "Bark device key";
+"Bark encryption key" = "Bark encryption key";
+"Bark › Settings › Encryption: AES-256-CBC, paste this key" = "Bark › Settings › Encryption: AES-256-CBC, paste this key";
+"Send to Android phone" = "Send to Android phone";
+"Test push" = "Test push";
+"Bark settings saved" = "Bark settings saved";
+"Could not save Bark settings: %@" = "Could not save Bark settings: %@";
+"Test push sent (HTTP %d)." = "Test push sent (HTTP %d).";
+"Test push failed: %@" = "Test push failed: %@";
+"Test push failed (HTTP %d)." = "Test push failed (HTTP %d).";
+"Use 1–64 letters, numbers, hyphens, or underscores." = "Use 1–64 letters, numbers, hyphens, or underscores.";
+"The Bark device key is invalid." = "The Bark device key is invalid.";
+"The Bark encryption key is invalid." = "The Bark encryption key is invalid.";
+"The Android phone is not connected." = "The Android phone is not connected.";
+"The link closed before the Android phone replied." = "The link closed before the Android phone replied.";
+"Configure Bark on the Android phone first." = "Configure Bark on the Android phone first.";
+"The Bark test push timed out." = "The Bark test push timed out.";
+"Test push is unavailable in dry mode." = "Test push is unavailable in dry mode.";
+"Error from Android phone: %@" = "Error from Android phone: %@";
 
 /* Link › Messages › SIM for texts */
 "SIM for texts" = "Mesajlar için SIM";

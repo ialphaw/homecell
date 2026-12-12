@@ -4,17 +4,19 @@ import Security
 import TetherCore
 
 /// Throwaway identity for demo mode: never paired, nothing stored.
-final class MemoryIdentityStore: IdentityStore {
+final class MemoryIdentityStore: IdentityStore, BarkKeyStorage {
     private let key = P256.KeyAgreement.PrivateKey()
     func staticKey() -> P256.KeyAgreement.PrivateKey { key }
     var peerKey: Data?
     var peerName: String?
     var peripheralID: UUID?
     var relay: RelayConfig?
+    var barkDeviceKey: String?
+    var barkEncryptionKey: String?
 }
 
 /// Link identity in the Keychain (available after first unlock, so BLE background wake works while locked).
-final class KeychainIdentityStore: IdentityStore {
+final class KeychainIdentityStore: IdentityStore, BarkKeyStorage {
     private let service = "app.tether.identity"
 
     private func read(_ account: String) -> Data? {
@@ -61,6 +63,16 @@ final class KeychainIdentityStore: IdentityStore {
         get { read("relay").flatMap { try? JSONDecoder().decode(RelayConfig.self, from: $0) } }
         set { write("relay", newValue.flatMap { try? JSONEncoder().encode($0) }) }
     }
+
+    var barkDeviceKey: String? {
+        get { read("barkDevice").flatMap { String(data: $0, encoding: .utf8) } }
+        set { write("barkDevice", newValue.map { Data($0.utf8) }) }
+    }
+
+    var barkEncryptionKey: String? {
+        get { read("barkEncryption").flatMap { String(data: $0, encoding: .utf8) } }
+        set { write("barkEncryption", newValue.map { Data($0.utf8) }) }
+    }
 }
 
 /// Everything synced from the Android phone, kept only in this app (a JSON file with file protection).
@@ -89,6 +101,29 @@ struct Snapshot: Codable {
 }
 
 struct OutboxItem: Codable { var to: String; var body: String; var sub: Int?; var placeholder: Int64 }
+
+/// Local storage for Bark setup values: Keychain on device, in-memory in tests and demo mode.
+protocol BarkKeyStorage: AnyObject {
+    var barkDeviceKey: String? { get set }
+    var barkEncryptionKey: String? { get set }
+}
+
+extension BarkKeyStorage {
+    /// Returns the saved 32-character key, creating it once from the system random generator when absent.
+    func getOrCreateBarkEncryptionKey() -> String? {
+        if let existing = barkEncryptionKey { return existing }
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let status = bytes.withUnsafeMutableBytes { buffer -> OSStatus in
+            guard let baseAddress = buffer.baseAddress else { return errSecParam }
+            return SecRandomCopyBytes(kSecRandomDefault, buffer.count, baseAddress)
+        }
+        guard status == errSecSuccess else { return nil }
+        let key = String(bytes.map { alphabet[Int($0) % alphabet.count] })
+        barkEncryptionKey = key
+        return key
+    }
+}
 
 final class SnapshotStore {
     private let url: URL

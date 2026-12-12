@@ -60,6 +60,16 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(r.dialRequest?.number, "+10000000002")
     }
 
+    /// Bark's `tether://open` push URL launches the app without creating a call or pairing request.
+    func testBarkOpenLinkOnlyOpensTheApp() {
+        AppModel.shared.lastError = nil
+        r.open(url: URL(string: "tether://open")!)
+        XCTAssertNil(r.dialRequest)
+        XCTAssertNil(r.pairRequest)
+        XCTAssertEqual(r.tab, .messages)
+        XCTAssertNil(AppModel.shared.lastError)
+    }
+
     /// A link without a number does nothing.
     func testLinkWithoutNumberIgnored() {
         r.open(url: URL(string: "tether://settings")!)

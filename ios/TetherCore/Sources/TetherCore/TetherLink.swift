@@ -28,6 +28,11 @@ public protocol TetherLinkDelegate: AnyObject {
     func link(_ link: TetherLink, didReceive header: MessageHeader, data: Data)
     func link(_ link: TetherLink, didReceiveAudio frame: AudioFrame)
     func link(_ link: TetherLink, didFail reason: String)
+    func link(_ link: TetherLink, relayConnectionChanged connected: Bool)
+}
+
+public extension TetherLinkDelegate {
+    func link(_ link: TetherLink, relayConnectionChanged connected: Bool) {}
 }
 
 /// Client side of the Tether link: BLE or relay transport, handshake, sealed records, keepalive and reconnect.
@@ -45,6 +50,7 @@ public final class TetherLink: NSObject {
             guard delegate != nil else { return }
             queue.async { [weak self] in
                 guard let self, let delegate = self.delegate else { return }
+                delegate.link(self, relayConnectionChanged: self.relaySocketOpen)
                 delegate.link(self, didChange: self.state)
             }
         }
@@ -768,6 +774,12 @@ public final class TetherLink: NSObject {
         queue.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
+    private func setRelaySocketOpen(_ open: Bool) {
+        guard relaySocketOpen != open else { return }
+        relaySocketOpen = open
+        delegate?.link(self, relayConnectionChanged: open)
+    }
+
     private func openRelaySocket() {
         guard let config = store.relay, isPaired else { return }
         startRelayPathMonitorIfNeeded()
@@ -787,7 +799,7 @@ public final class TetherLink: NSObject {
         relaySocketGeneration &+= 1
         let generation = relaySocketGeneration
         relaySocket = socket
-        relaySocketOpen = false
+        setRelaySocketOpen(false)
         relaySendsInFlight = 0
         audioBacklog = 0
         state = .searching
@@ -807,11 +819,11 @@ public final class TetherLink: NSObject {
                 switch result {
                 case .success(.string(let text)):
                     self.lastReceivedAt = Date()
-                    self.relaySocketOpen = true
+                    self.setRelaySocketOpen(true)
                     self.handleRelayText(text)
                 case .success(.data(let data)):
                     self.lastReceivedAt = Date()
-                    self.relaySocketOpen = true
+                    self.setRelaySocketOpen(true)
                     self.received(data)
                 case .failure(let error):
                     self.relaySocketEnded(socket, generation: generation,
@@ -837,7 +849,7 @@ public final class TetherLink: NSObject {
                     self.relaySocketEnded(socket, generation: generation,
                                           reason: "relay send failed: \(error.localizedDescription)")
                 } else {
-                    self.relaySocketOpen = true
+                    self.setRelaySocketOpen(true)
                 }
             }
         }
@@ -854,7 +866,7 @@ public final class TetherLink: NSObject {
                     self.relaySocketEnded(socket, generation: generation,
                                           reason: "relay send failed: \(error.localizedDescription)")
                 } else {
-                    self.relaySocketOpen = true
+                    self.setRelaySocketOpen(true)
                 }
             }
         }
@@ -871,7 +883,7 @@ public final class TetherLink: NSObject {
         let oldSocket = relaySocket
         relaySocket = nil
         relaySocketGeneration &+= 1
-        relaySocketOpen = false
+        setRelaySocketOpen(false)
         relaySendsInFlight = 0
         audioBacklog = 0
         oldSocket?.cancel(with: .goingAway, reason: nil)
@@ -897,7 +909,7 @@ public final class TetherLink: NSObject {
         relayPeerIsUp = false
         relaySocket = nil
         relaySocketGeneration &+= 1
-        relaySocketOpen = false
+        setRelaySocketOpen(false)
         relaySendsInFlight = 0
         audioBacklog = 0
         socket.cancel(with: .goingAway, reason: nil)

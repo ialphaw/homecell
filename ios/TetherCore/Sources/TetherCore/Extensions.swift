@@ -18,6 +18,8 @@ public enum Ext {
     public static let errUnknown = "unknown-type", errTooLarge = "too-large", errFailed = "failed"
     /// The built-in diagnostics extension (§7.9).
     public static let echo = "x.tether.echo"
+    /// Relay settings and Bark setup.
+    public static let relay = "x.online.ialphaw.relay"
 }
 
 /// Any JSON value: bodies an extension reads loosely, and the `status.ext` fields.

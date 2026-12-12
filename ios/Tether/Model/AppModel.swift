@@ -82,12 +82,21 @@ final class AppModel {
     @PerceptionIgnored let extensions = ExtensionRegistry(log: { LinkJournal.shared.add("ext: \($0)") })
     @PerceptionIgnored let extensionPort: LinkExtensionPort
     @PerceptionIgnored let echo = EchoExtension()
+    @PerceptionIgnored let relayExtension = RelayExtension()
+    /// Bark setup values are persisted by the identity store; results stay in observable app state for the Link tab.
+    var barkDeviceKey = ""
+    var barkEncryptionKey = ""
+    var relayBarkPending = false
+    var relayTestPending = false
+    var relayBarkResult: RelayExtension.BarkResult?
+    var relayTestResult: RelayExtension.TestPushResult?
     /// The last result of the Debug developer row's echo test (Link tab).
     var extensionLine: String?
     @PerceptionIgnored lazy var calls = CallController(model: self)
     @PerceptionIgnored lazy var audio = CallAudio(model: self, link: link)
 
     private(set) var linkState: TetherLink.State = .unpaired
+    var relaySocketConnected = false
     private(set) var data: Snapshot
     var status: StatusBody? { data.lastStatus }
     private var hasLiveStatus = false
@@ -168,6 +177,10 @@ final class AppModel {
         data = AppModel.demoMode || AppModel.runningTests ? Snapshot() : store.load()
         link = TetherLink(store: identity, restoreID: "app.tether.central")
         extensionPort = LinkExtensionPort(link: link)
+        if let barkStore = identity as? BarkKeyStorage {
+            barkDeviceKey = barkStore.barkDeviceKey ?? ""
+            barkEncryptionKey = barkStore.barkEncryptionKey ?? ""
+        }
         link.delegate = LinkBridge.shared
         link.setForeground(appActive)
         link.log = { msg in NSLog("[link] %@", msg); LinkJournal.shared.add(msg) }
@@ -197,7 +210,15 @@ final class AppModel {
 
     /// Add your extension here (one line), see docs/EXTENDING.md.
     private func registerExtensions() {
-        for e in [echo] as [TetherExtension] {
+        relayExtension.onBarkResult = { [weak self] result in
+            self?.relayBarkPending = false
+            self?.relayBarkResult = result
+        }
+        relayExtension.onTestPushResult = { [weak self] result in
+            self?.relayTestPending = false
+            self?.relayTestResult = result
+        }
+        for e in [echo, relayExtension] as [TetherExtension] {
             do { try extensions.register(e) } catch { NSLog("[ext] not registered: %@", "\(error)") }
         }
         // An extension switched off after repeated failures: the Android phone learns it with a new sync.
@@ -214,6 +235,55 @@ final class AppModel {
             self?.extensionLine = r.error.map { "Refused: \($0)" } ?? "\(r.rttMs) ms round trip, clock offset \(r.offsetMs) ms, via \(r.via)"
         }
         extensionLine = echo.ping(s) == nil ? "Not sent" : "Waiting for the Android phone…"
+    }
+
+    func setBarkDeviceKey(_ input: String) {
+        barkDeviceKey = RelayExtension.deviceKey(from: input) ?? input
+        (identity as? BarkKeyStorage)?.barkDeviceKey = barkDeviceKey.isEmpty ? nil : barkDeviceKey
+        relayBarkResult = nil
+    }
+
+    func ensureBarkEncryptionKey() {
+        guard barkEncryptionKey.isEmpty,
+              let store = identity as? BarkKeyStorage,
+              let key = store.getOrCreateBarkEncryptionKey() else { return }
+        barkEncryptionKey = key
+    }
+
+    func sendBarkConfiguration() {
+        guard !relayBarkPending else { return }
+        guard let device = RelayExtension.deviceKey(from: barkDeviceKey) else {
+            relayBarkResult = RelayExtension.BarkResult(ok: false, error: "bad_device")
+            return
+        }
+        guard RelayExtension.isValidEncryptionKey(barkEncryptionKey) else {
+            relayBarkResult = RelayExtension.BarkResult(ok: false, error: "bad_key")
+            return
+        }
+        guard let session = extensions.session(for: relayExtension) else {
+            relayBarkResult = RelayExtension.BarkResult(ok: false, error: "not_connected")
+            return
+        }
+        relayBarkResult = nil
+        relayBarkPending = true
+        if relayExtension.sendBarkConfiguration(session, device: device, key: barkEncryptionKey) == nil {
+            relayBarkPending = false
+            relayBarkResult = RelayExtension.BarkResult(ok: false, error: "not_connected")
+        }
+    }
+
+    func sendTestPush() {
+        guard !relayTestPending else { return }
+        guard let session = extensions.session(for: relayExtension) else {
+            relayTestResult = RelayExtension.TestPushResult(sent: false, status: 0, error: "not_connected")
+            return
+        }
+        relayTestResult = nil
+        relayTestPending = true
+        if relayExtension.sendTestPush(session) == nil {
+            relayTestPending = false
+            relayTestResult = RelayExtension.TestPushResult(sent: false, status: 0, error: "not_connected")
+        }
     }
 
     var isPaired: Bool { identity.peerKey != nil || AppModel.demoLinked }
@@ -438,7 +508,7 @@ final class AppModel {
     func resetForTests(_ snapshot: Snapshot = Snapshot()) {
         precondition(AppModel.runningTests)
         if linkState.isConnected { linkChanged(.searching) }
-        linkState = .unpaired; hasLiveStatus = false; sentForTests = nil; pendingRead = [:]
+        linkState = .unpaired; relaySocketConnected = false; hasLiveStatus = false; sentForTests = nil; pendingRead = [:]
         activeCalls = [:]; remoteCalls = []; extensionPort.inCall = false
         data = snapshot
         pendingIds = SyncIds(sms: [], calls: []); incomingContacts = []; contactsPageStart = true
@@ -448,6 +518,8 @@ final class AppModel {
         lastError = nil; selftest = nil; syncing = false; openThread = nil
         importTimeout?.cancel(); contactImport = nil
         extensions.linkDown(); extensionPort.isUp = false; extensionLine = nil
+        relayBarkPending = false; relayTestPending = false
+        relayBarkResult = nil; relayTestResult = nil
         rebuildIndex()
     }
 
@@ -1070,6 +1142,9 @@ final class LinkBridge: TetherLinkDelegate {
     // DispatchQueue.main keeps events in order ("ringing" before "ended"); separate Tasks do not promise that.
     func link(_ link: TetherLink, didChange state: TetherLink.State) {
         DispatchQueue.main.async { MainActor.assumeIsolatedCompat { AppModel.shared.linkChanged(state) } }
+    }
+    func link(_ link: TetherLink, relayConnectionChanged connected: Bool) {
+        DispatchQueue.main.async { MainActor.assumeIsolatedCompat { AppModel.shared.relaySocketConnected = connected } }
     }
 
     func link(_ link: TetherLink, didReceive header: MessageHeader, data: Data) {
