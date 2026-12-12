@@ -405,6 +405,7 @@
 "The link closed before the Android phone replied." = "پیش از پاسخ گوشی اندروید، اتصال قطع شد.";
 "Configure Bark on the Android phone first." = "ابتدا تنظیمات Bark را در گوشی اندروید ثبت کنید.";
 "The Android phone did not answer in time." = "گوشی اندروید به‌موقع پاسخ نداد.";
+"The Bark test push timed out." = "مهلت پاسخ اعلان آزمایشی Bark تمام شد.";
 "Test push is unavailable in dry mode." = "ارسال اعلان در حالت آزمایشی در دسترس نیست.";
 "Error from Android phone: %@" = "خطای گوشی اندروید: %@";
 "Update Tether on the Android phone." = "Tether را در گوشی اندروید به‌روز کنید.";

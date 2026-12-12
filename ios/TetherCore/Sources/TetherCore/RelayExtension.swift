@@ -123,7 +123,7 @@ public final class RelayExtension: TetherExtension {
     private func timedOut(_ id: Int) {
         guard let request = pending.removeValue(forKey: id) else { return }
         timeoutItems[id] = nil
-        fail(request, error: "timeout")
+        fail(request, error: "no_reply")
     }
 
     /// A Bark dashboard URL can be pasted as-is; only its first path component is the device key.

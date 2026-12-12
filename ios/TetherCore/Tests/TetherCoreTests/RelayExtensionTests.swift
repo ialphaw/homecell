@@ -96,18 +96,18 @@ final class RelayExtensionTests: XCTestCase {
         let testTimedOut = expectation(description: "Test push request times out")
         relay.onBarkResult = {
             barkResult = $0
-            if $0.error == "timeout" { barkTimedOut.fulfill() }
+            if $0.error == "no_reply" { barkTimedOut.fulfill() }
         }
         relay.onTestPushResult = {
             testResult = $0
-            if $0.error == "timeout" { testTimedOut.fulfill() }
+            if $0.error == "no_reply" { testTimedOut.fulfill() }
         }
 
         XCTAssertNotNil(relay.sendBarkConfiguration(session, device: "device", key: String(repeating: "K", count: 32)))
         XCTAssertNotNil(relay.sendTestPush(session))
         wait(for: [barkTimedOut, testTimedOut], timeout: 2)
-        XCTAssertEqual(barkResult, RelayExtension.BarkResult(ok: false, error: "timeout"))
-        XCTAssertEqual(testResult, RelayExtension.TestPushResult(sent: false, status: 0, error: "timeout"))
+        XCTAssertEqual(barkResult, RelayExtension.BarkResult(ok: false, error: "no_reply"))
+        XCTAssertEqual(testResult, RelayExtension.TestPushResult(sent: false, status: 0, error: "no_reply"))
         registry.linkDown()
     }
 

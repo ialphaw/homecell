@@ -239,6 +239,7 @@ final class AppModel {
 
     func setBarkDeviceKey(_ input: String) {
         barkDeviceKey = input
+        if input.isEmpty { (identity as? BarkKeyStorage)?.barkDeviceKey = nil }
         relayBarkResult = nil
     }
 

@@ -26,5 +26,6 @@
 "The link closed before the Android phone replied." = "The link closed before the Android phone replied.";
 "Configure Bark on the Android phone first." = "Configure Bark on the Android phone first.";
 "The Android phone did not answer in time." = "The Android phone did not answer in time.";
+"The Bark test push timed out." = "The Bark test push timed out.";
 "Test push is unavailable in dry mode." = "Test push is unavailable in dry mode.";
 "Error from Android phone: %@" = "Error from Android phone: %@";

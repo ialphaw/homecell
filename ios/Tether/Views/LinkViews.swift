@@ -354,7 +354,6 @@ private struct RelaySettingsSection: View {
                     .font(.system(.body, design: .monospaced))
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
-                    .textSelection(.enabled)
                     .environment(\.layoutDirection, .leftToRight)
                 Button("Copy") {
                     let key = model.barkEncryptionKey
@@ -422,7 +421,8 @@ private struct RelaySettingsSection: View {
         case "unsupported": return String(localized: "Update Tether on the Android phone.")
         case "link_disconnected": return String(localized: "The link closed before the Android phone replied.")
         case "not_configured": return String(localized: "Configure Bark on the Android phone first.")
-        case "timeout": return String(localized: "The Android phone did not answer in time.")
+        case "timeout": return String(localized: "The Bark test push timed out.")
+        case "no_reply": return String(localized: "The Android phone did not answer in time.")
         case "dry": return String(localized: "Test push is unavailable in dry mode.")
         default: return String(localized: "Error from Android phone: \(code)")
         }
