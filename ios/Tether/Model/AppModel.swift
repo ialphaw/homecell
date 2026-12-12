@@ -36,6 +36,12 @@ enum Platform {
     static let kind = "iphone"
     static let clientName = "iPhone"
 }
+/// The source of contacts shown by Cellular.
+enum ContactsSource: String {
+    case iphone, android
+
+    static let key = "contactsSource"
+}
 
 /// The app's state and the glue between the BLE link, CallKit, audio and the UI.
 @MainActor @Perceptible
@@ -68,6 +74,10 @@ final class AppModel {
         return false
         #endif
     }()
+    private static var initialContactsSource: ContactsSource {
+        guard !runningTests && !demoMode else { return .android }
+        return ContactsSource(rawValue: UserDefaults.standard.string(forKey: ContactsSource.key) ?? "") ?? .iphone
+    }
     @PerceptionIgnored let link: TetherLink
     /// The Android phone's contacts in this iPhone's Contacts (Link › Numbers in other apps; off by default).
     @PerceptionIgnored lazy var contactsMirror: ContactsMirror = {
@@ -98,6 +108,24 @@ final class AppModel {
     private(set) var linkState: TetherLink.State = .unpaired
     var relaySocketConnected = false
     private(set) var data: Snapshot
+    private var storedContactsSource: ContactsSource = AppModel.initialContactsSource
+    var contactsSource: ContactsSource {
+        get { Self.runningTests || Self.demoMode ? .android : storedContactsSource }
+        set {
+            guard !Self.runningTests && !Self.demoMode else { return }
+            storedContactsSource = newValue
+            UserDefaults.standard.set(newValue.rawValue, forKey: ContactsSource.key)
+            if newValue == .iphone { disableContactsMirrorIfNeeded() }
+            rebuildIndex()
+            if newValue == .iphone { requestPhoneContactsAccess() }
+        }
+    }
+    private(set) var phoneContacts = PhoneContacts()
+    var contacts: [Contact] { contactsSource == .iphone ? phoneContacts.list : data.contacts }
+    var phoneContactsAccess: PhoneContacts.Access {
+        Self.runningTests || Self.demoMode ? .unknown : phoneContacts.access
+    }
+    var useAndroidNames: Bool { contactsSource == .android }
     var status: StatusBody? { data.lastStatus }
     private var hasLiveStatus = false
     var liveStatus: StatusBody? { hasLiveStatus || Self.demoLinked ? status : nil }
@@ -151,7 +179,10 @@ final class AppModel {
                 AppEvents.shared.add(appActive ? "app active" : "app inactive")
                 link.setForeground(appActive)
             }
-            if appActive && !oldValue { link.appBecameActive() }
+            if appActive && !oldValue {
+                link.appBecameActive()
+                reloadPhoneContacts()
+            }
         }
     }
     #if DEBUG
@@ -177,6 +208,8 @@ final class AppModel {
         data = AppModel.demoMode || AppModel.runningTests ? Snapshot() : store.load()
         link = TetherLink(store: identity, restoreID: "app.tether.central")
         extensionPort = LinkExtensionPort(link: link)
+        phoneContacts.onReload = { [weak self] in self?.reloadPhoneContacts() }
+        phoneContacts.onContactsChanged = { [weak self] in self?.rebuildIndex() }
         if let barkStore = identity as? BarkKeyStorage {
             barkDeviceKey = barkStore.barkDeviceKey ?? ""
             barkEncryptionKey = barkStore.barkEncryptionKey ?? ""
@@ -184,8 +217,10 @@ final class AppModel {
         link.delegate = LinkBridge.shared
         link.setForeground(appActive)
         link.log = { msg in NSLog("[link] %@", msg); LinkJournal.shared.add(msg) }
+        if contactsSource == .iphone { disableContactsMirrorIfNeeded() }
         rebuildIndex()
         registerExtensions()
+        if contactsSource == .iphone { requestPhoneContactsAccess() }
         #if DEBUG
         loadDemoIfRequested()
         applyDebugLaunchOptions()
@@ -485,18 +520,33 @@ final class AppModel {
     }
 
     private func rebuildIndex() {
-        if !AppModel.runningTests { contactsMirror.contactsChanged(data.contacts) }
-        var n: [String: String] = [:], p: [String: String] = [:]
-        for c in data.contacts {
-            for ph in c.phones {
-                let k = PhoneNumber.matchKey(ph.n)
-                guard !k.isEmpty else { continue }
-                n[k] = c.name
-                if let photo = c.photo { p[k] = photo }
-            }
+        if !AppModel.runningTests && !AppModel.demoMode && contactsSource == .android {
+            contactsMirror.contactsChanged(data.contacts)
         }
-        nameIndex = n
-        photoIndex = p
+        let idx = ContactIndex.build(contacts)
+        nameIndex = idx.names
+        photoIndex = idx.photos
+    }
+
+    private func disableContactsMirrorIfNeeded() {
+        guard UserDefaults.standard.bool(forKey: ContactsMirror.enabledKey) else { return }
+        contactsMirror.turnOff()
+        UserDefaults.standard.set(false, forKey: ContactsMirror.enabledKey)
+    }
+
+    func requestPhoneContactsAccess() {
+        guard !Self.runningTests && !Self.demoMode && contactsSource == .iphone else { return }
+        phoneContacts.requestAccess()
+    }
+
+    func reloadPhoneContacts() {
+        guard !Self.runningTests && !Self.demoMode && contactsSource == .iphone else { return }
+        phoneContacts.reload()
+    }
+
+    func phoneContactIdentifier(for id: Int64) -> String? {
+        guard contactsSource == .iphone else { return nil }
+        return phoneContacts.identifiers[id]
     }
 
     /// Every control message this app sends goes out here (the call controller's too); returns the request id.
@@ -677,14 +727,18 @@ final class AppModel {
         send(MsgType.contactUpdate, ContactUpdate(id: id, name: name, phones: phones, emails: emails), expectReply: true)
     }
 
-    /// Favourites: star / unstar on the Android phone (shown at once; the phone's answer re-syncs contacts).
+    /// Favourites are stored locally for iPhone contacts and on the Android phone in Android mode.
     func setStarred(_ id: Int64, _ on: Bool) {
+        if contactsSource == .iphone {
+            phoneContacts.setStarred(id, on)
+            return
+        }
         guard requireLink() else { return }
         if let i = data.contacts.firstIndex(where: { $0.id == id }) { data.contacts[i].starred = on }
         send(MsgType.contactStar, ContactStar(id: id, on: on), expectReply: true)
     }
 
-    var favourites: [Contact] { data.contacts.filter(\.starred) }
+    var favourites: [Contact] { contacts.filter(\.starred) }
 
     /// Chooses which SIM carries mobile data on the Android phone.
     func setDataSim(_ sub: Int) {
@@ -1006,7 +1060,7 @@ final class AppModel {
                 let known = data.recents.map(\.id).max() ?? 0
                 let fresh = Int64(Date().addingTimeInterval(-600).timeIntervalSince1970 * 1000)
                 for c in b.items where (c.type == 3) && c.id > known && c.date > fresh && !isBlocked(c.num) && !data.recents.isEmpty && !firstCallSync {
-                    Notifications.shared.showMissedCall(c, from: c.name ?? displayName(c.num), sim: simName(c.sub))
+                    Notifications.shared.showMissedCall(c, from: useAndroidNames ? (c.name ?? displayName(c.num)) : displayName(c.num), sim: simName(c.sub))
                 }
                 var byId = Dictionary(uniqueKeysWithValues: data.recents.map { ($0.id, $0) })
                 for c in b.items { byId[c.id] = c }
