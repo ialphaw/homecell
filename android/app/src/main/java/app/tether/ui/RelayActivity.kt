@@ -220,7 +220,7 @@ class RelayActivity : Screen() {
 
     private fun testPush() {
         val sent = app.relay.push(
-            RelayPush.sms("Tether", getString(R.string.relay_test_push_body, app.keys.deviceName())),
+            RelayPush.test(getString(R.string.relay_test_push_body, app.keys.deviceName())),
             force = true,
         )
         Toast.makeText(

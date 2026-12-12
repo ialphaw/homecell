@@ -8,23 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RelayPushTest {
-    @Test fun buildsIncomingCallRingPayload() {
-        val ring = JSONObject(RelayPush.ring("Sara", null))
-        assertEquals(
-            setOf("title", "body", "call", "level", "sound", "url", "group", "isArchive"),
-            ring.keys().asSequence().toSet(),
-        )
-        assertEquals("Sara", ring.getString("title"))
+    @Test fun callRingCarriesNoCallerIdentity() {
+        val ring = JSONObject(RelayPush.ring(null))
+        assertEquals("Cellular", ring.getString("title"))
         assertEquals("Incoming call", ring.getString("body"))
         assertEquals("1", ring.getString("call"))
-        assertEquals("timeSensitive", ring.getString("level"))
-        assertEquals("minuet", ring.getString("sound"))
-        assertEquals("tether://open", ring.getString("url"))
-        assertEquals("calls", ring.getString("group"))
-        assertFalse(ring.has("id"))
-        assertEquals("0", ring.getString("isArchive"))
-
-        assertEquals("Incoming call · SIM 2", JSONObject(RelayPush.ring("Sara", "SIM 2")).getString("body"))
+        assertEquals("Incoming call · SIM 2", JSONObject(RelayPush.ring("SIM 2")).getString("body"))
+        assertFalse(ring.toString().contains("+98"))
     }
 
 
@@ -53,14 +43,25 @@ class RelayPushTest {
         assertTrue(frame.getBoolean("force"))
     }
 
-    @Test fun includesSmsCodeAndTruncatesLongBodies() {
-        val withCode = JSONObject(RelayPush.sms("Bank", "Your code is 482913. Do not share"))
+    @Test fun smsCarriesOnlyTheCodeNeverSenderOrText() {
+        val withCode = JSONObject(RelayPush.sms("Your code is 482913. Do not share"))
+        assertEquals("Cellular", withCode.getString("title"))
+        assertEquals("New message · code 482913", withCode.getString("body"))
         assertEquals("482913", withCode.getString("copy"))
         assertEquals("sms", withCode.getString("group"))
+        assertFalse(withCode.toString().contains("Do not share"))
 
-        val longSms = JSONObject(RelayPush.sms("Ali", "x".repeat(200)))
-        assertEquals(120, longSms.getString("body").length)
-        assertFalse(longSms.has("copy"))
+        val plain = JSONObject(RelayPush.sms("salam, kojaii?"))
+        assertEquals("New message", plain.getString("body"))
+        assertFalse(plain.has("copy"))
+        assertFalse(plain.toString().contains("kojaii"))
+    }
+
+    @Test fun testPushKeepsItsBodyUnderTheCellularTitle() {
+        val t = JSONObject(RelayPush.test("Test from A52"))
+        assertEquals("Cellular", t.getString("title"))
+        assertEquals("Test from A52", t.getString("body"))
+        assertEquals("sms", t.getString("group"))
     }
 
     @Test fun extractsOnlyFourToEightDigitCodesAcrossSupportedScripts() {

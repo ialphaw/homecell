@@ -4,9 +4,9 @@ import org.json.JSONObject
 
 /** Builds Bark notification payloads and their relay wire frames. */
 object RelayPush {
-    /** Creates the Bark call-ring JSON, optionally including the SIM label in its body. */
-    fun ring(who: String, simLabel: String?): String = JSONObject()
-        .put("title", who)
+    /** The Bark call-ring JSON: says only that a call is ringing (no name, no number), plus the SIM on two-SIM phones. */
+    fun ring(simLabel: String?): String = JSONObject()
+        .put("title", TITLE)
         .put("body", if (simLabel == null) "Incoming call" else "Incoming call · $simLabel")
         .put("call", "1")
         .put("level", "timeSensitive")
@@ -26,14 +26,26 @@ object RelayPush {
         .put("force", true)
         .toString()
 
-    /** Creates a Bark SMS notification with a truncated body and an optional detected one-time code. */
-    fun sms(who: String, text: String): String = JSONObject()
-        .put("title", who)
-        .put("body", text.take(SMS_BODY_LIMIT))
+    /** The Bark SMS JSON: "New message", plus a detected one-time code (body and `copy`); never the sender or text. */
+    fun sms(text: String): String {
+        val code = oneTimeCode(text)
+        return JSONObject()
+            .put("title", TITLE)
+            .put("body", if (code == null) "New message" else "New message · code $code")
+            .put("group", "sms")
+            .put("url", OPEN_URL)
+            .put("level", "timeSensitive")
+            .apply { code?.let { put("copy", it) } }
+            .toString()
+    }
+
+    /** The test push the Relay screens send: its own text under the same title. */
+    fun test(body: String): String = JSONObject()
+        .put("title", TITLE)
+        .put("body", body)
         .put("group", "sms")
         .put("url", OPEN_URL)
         .put("level", "timeSensitive")
-        .apply { oneTimeCode(text)?.let { put("copy", it) } }
         .toString()
 
     /** Returns the first standalone 4–8 digit code as ASCII digits, or null when none is present. */
@@ -71,8 +83,8 @@ object RelayPush {
         }
         .toString()
 
+    private const val TITLE = "Cellular"
     private const val OPEN_URL = "tether://open"
-    private const val SMS_BODY_LIMIT = 120
     private val OTP_PATTERN = Regex(
         "(?<![0-9\\u06F0-\\u06F9\\u0660-\\u0669])[0-9\\u06F0-\\u06F9\\u0660-\\u0669]{4,8}(?![0-9\\u06F0-\\u06F9\\u0660-\\u0669])",
     )

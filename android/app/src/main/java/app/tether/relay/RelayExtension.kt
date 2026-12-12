@@ -79,7 +79,7 @@ class RelayExtension internal constructor(
         }
 
         val accepted = push(
-            RelayPush.sms("Tether", testPushBody(deviceName())),
+            RelayPush.test(testPushBody(deviceName())),
             true,
         ) { sent, status -> reply(JSONObject().put("sent", sent).put("status", status)) }
         if (!accepted) {

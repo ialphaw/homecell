@@ -122,7 +122,7 @@ class RelayExtensionTest {
 
         assertEquals(10_000L, scheduled.single().first)
         val payload = JSONObject(requireNotNull(pushedJson))
-        assertEquals("Tether", payload.getString("title"))
+        assertEquals("Cellular", payload.getString("title"))
         assertEquals("Test push from Galaxy A52", payload.getString("body"))
         assertEquals("sms", payload.getString("group"))
         assertEquals("tether://open", payload.getString("url"))
