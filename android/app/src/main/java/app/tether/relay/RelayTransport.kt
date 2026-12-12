@@ -15,6 +15,8 @@ class RelayTransport internal constructor(
 
     private val lock = Any()
     private var closed = false
+    @Volatile var receivedAny = false
+        private set
     private var started = false
     private var closeDelivered = false
     private var onBytes: ((ByteArray, Int) -> Unit)? = null
@@ -22,7 +24,12 @@ class RelayTransport internal constructor(
 
     /** Delivers the next socket frame on the WebSocket reader thread. */
     fun deliver(bytes: ByteArray) {
-        val receiver = synchronized(lock) { if (closed) null else onBytes }
+        val receiver = synchronized(lock) {
+            if (closed) null else {
+                receivedAny = true
+                onBytes
+            }
+        }
         receiver?.invoke(bytes, bytes.size)
     }
 

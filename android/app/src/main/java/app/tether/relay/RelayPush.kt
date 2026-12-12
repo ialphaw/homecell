@@ -5,7 +5,7 @@ import org.json.JSONObject
 /** Builds Bark notification payloads and their relay wire frames. */
 object RelayPush {
     /** Creates the Bark call-ring JSON, optionally including the SIM label in its body. */
-    fun ring(cid: String, who: String, simLabel: String?): String = JSONObject()
+    fun ring(who: String, simLabel: String?): String = JSONObject()
         .put("title", who)
         .put("body", if (simLabel == null) "Incoming call" else "Incoming call · $simLabel")
         .put("call", "1")
@@ -13,14 +13,17 @@ object RelayPush {
         .put("sound", "minuet")
         .put("url", OPEN_URL)
         .put("group", "calls")
-        .put("id", "call-$cid")
         .put("isArchive", "0")
         .toString()
 
-    /** Creates the Bark deletion payload for a finished call notification. */
-    fun clear(cid: String): String = JSONObject()
-        .put("id", "call-$cid")
-        .put("delete", "1")
+    /** Creates an unencrypted relay frame that deletes a previously sent call notification. */
+    fun deleteFrame(id: String, device: String, nid: String): String = JSONObject()
+        .put("t", "push")
+        .put("id", id)
+        .put("device", device)
+        .put("nid", nid)
+        .put("delete", true)
+        .put("force", true)
         .toString()
 
     /** Creates a Bark SMS notification with a truncated body and an optional detected one-time code. */
@@ -49,14 +52,23 @@ object RelayPush {
         }
     }
 
-    /** Creates a relay push frame, setting `force` only when explicitly requested. */
-    fun frame(id: String, device: String, sealed: BarkCrypto.Sealed, force: Boolean): String = JSONObject()
+    /** Creates a relay push frame with an optional plaintext Bark notification id. */
+    fun frame(
+        id: String,
+        device: String,
+        sealed: BarkCrypto.Sealed,
+        force: Boolean,
+        nid: String? = null,
+    ): String = JSONObject()
         .put("t", "push")
         .put("id", id)
         .put("device", device)
         .put("ct", sealed.ct)
         .put("iv", sealed.iv)
-        .apply { if (force) put("force", true) }
+        .apply {
+            if (nid != null) put("nid", nid)
+            if (force) put("force", true)
+        }
         .toString()
 
     private const val OPEN_URL = "tether://open"
@@ -64,4 +76,52 @@ object RelayPush {
     private val OTP_PATTERN = Regex(
         "(?<![0-9\\u06F0-\\u06F9\\u0660-\\u0669])[0-9\\u06F0-\\u06F9\\u0660-\\u0669]{4,8}(?![0-9\\u06F0-\\u06F9\\u0660-\\u0669])",
     )
+}
+
+/** Tracks only ringing notifications confirmed sent by Bark; pending pushes are not clearable yet. */
+internal class RelayCallPushTracker {
+    private val lock = Any()
+    private val active = mutableSetOf<String>()
+    private val pending = mutableSetOf<String>()
+    private val sent = mutableSetOf<String>()
+
+    fun ringing(
+        cid: String,
+        request: (onResult: (Boolean) -> Unit) -> Boolean,
+        clear: (nid: String) -> Unit,
+    ) {
+        val shouldRequest = synchronized(lock) {
+            active.add(cid)
+            cid !in sent && pending.add(cid)
+        }
+        if (!shouldRequest) return
+
+        val accepted = try {
+            request { wasSent ->
+                val clearNow = synchronized(lock) {
+                    pending.remove(cid)
+                    if (!wasSent) return@synchronized false
+                    if (cid in active) {
+                        sent.add(cid)
+                        false
+                    } else {
+                        true
+                    }
+                }
+                if (clearNow) clear("call-$cid")
+            }
+        } catch (failure: Throwable) {
+            synchronized(lock) { pending.remove(cid) }
+            throw failure
+        }
+        if (!accepted) synchronized(lock) { pending.remove(cid) }
+    }
+
+    fun finished(cid: String, clear: (nid: String) -> Unit) {
+        val shouldClear = synchronized(lock) {
+            active.remove(cid)
+            sent.remove(cid)
+        }
+        if (shouldClear) clear("call-$cid")
+    }
 }

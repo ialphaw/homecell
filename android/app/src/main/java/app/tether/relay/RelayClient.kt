@@ -73,19 +73,50 @@ class RelayClient(
         json: String,
         force: Boolean = false,
         onResult: ((sent: Boolean, status: Int) -> Unit)? = null,
-    ): Boolean = pushWhenReady({ json }, force, onResult)
+    ): Boolean = push(json, force, nid = null, onResult = onResult)
+
+    /** Sends an encrypted Bark push with an optional plaintext Bark notification id. */
+    fun push(
+        json: String,
+        force: Boolean = false,
+        nid: String?,
+        onResult: ((sent: Boolean, status: Int) -> Unit)? = null,
+    ): Boolean = pushEncryptedWhenReady({ json }, force, nid, onResult)
 
     /** Builds an expensive push payload only after the room socket and Bark config are available. */
     internal fun pushLazy(
         json: () -> String,
         force: Boolean = false,
         onResult: ((sent: Boolean, status: Int) -> Unit)? = null,
-    ): Boolean = pushWhenReady(json, force, onResult)
+    ): Boolean = pushLazy(json, force, nid = null, onResult = onResult)
 
-    private fun pushWhenReady(
+    /** Builds an encrypted push with an optional plaintext Bark notification id only when it can be sent. */
+    internal fun pushLazy(
+        json: () -> String,
+        force: Boolean = false,
+        nid: String?,
+        onResult: ((sent: Boolean, status: Int) -> Unit)? = null,
+    ): Boolean = pushEncryptedWhenReady(json, force, nid, onResult)
+
+    /** Sends a Bark delete frame without encrypting an empty notification payload. */
+    fun pushDelete(
+        nid: String,
+        onResult: ((sent: Boolean, status: Int) -> Unit)? = null,
+    ): Boolean = pushFrameWhenReady(onResult) { id, device -> RelayPush.deleteFrame(id, device, nid) }
+
+    private fun pushEncryptedWhenReady(
         buildJson: () -> String,
         force: Boolean,
+        nid: String?,
         onResult: ((sent: Boolean, status: Int) -> Unit)?,
+    ): Boolean = pushFrameWhenReady(onResult) { id, device ->
+        val key = store.barkKey ?: return@pushFrameWhenReady null
+        RelayPush.frame(id, device, BarkCrypto.seal(buildJson(), key), force, nid)
+    }
+
+    private fun pushFrameWhenReady(
+        onResult: ((sent: Boolean, status: Int) -> Unit)?,
+        buildFrame: (id: String, device: String) -> String?,
     ): Boolean {
         val active = synchronized(lock) {
             if (!running || !connected) return false
@@ -94,11 +125,8 @@ class RelayClient(
         }
         if (store.config == null) return false
         val device = store.barkDevice ?: return false
-        val key = store.barkKey ?: return false
-        val json = buildJson()
         val id = pushIds.incrementAndGet().toString()
-        val sealed = BarkCrypto.seal(json, key)
-        val frame = RelayPush.frame(id, device, sealed, force)
+        val frame = buildFrame(id, device) ?: return false
         return synchronized(lock) {
             if (!isCurrent(active.first, active.second) || !connected) return@synchronized false
             pendingPushes[id] = onResult
@@ -133,7 +161,7 @@ class RelayClient(
                     override fun onOpen(webSocket: WebSocket, response: Response) = handleOpen(webSocket, run)
                     override fun onMessage(webSocket: WebSocket, text: String) = handleText(webSocket, run, config.room, text)
                     override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) =
-                        handleBinary(webSocket, run, bytes.toByteArray())
+                        handleBinary(webSocket, run, config.room, bytes.toByteArray())
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                         val responseCode = if (code == 1005 || code == 1006) 1000 else code
                         webSocket.close(responseCode, reason)
@@ -178,12 +206,7 @@ class RelayClient(
         }
         old?.peerGone()
 
-        lateinit var replacement: RelayTransport
-        replacement = RelayTransport(
-            room = room,
-            sendBytes = { bytes -> sendBinary(webSocket, run, bytes) },
-            onLocalClose = { closeForReconnect(webSocket, run, replacement) },
-        )
+        val replacement = newTransport(webSocket, run, room)
         val changed = synchronized(lock) {
             if (!isCurrent(webSocket, run)) null else {
                 transport = replacement
@@ -213,9 +236,32 @@ class RelayClient(
         if (result.second) notifyListeners()
     }
 
-    private fun handleBinary(webSocket: WebSocket, run: Long, bytes: ByteArray) {
-        val current = synchronized(lock) { if (isCurrent(webSocket, run)) transport else null }
-        current?.deliver(bytes)
+    private fun handleBinary(webSocket: WebSocket, run: Long, room: String, bytes: ByteArray) {
+        val (current, created) = synchronized(lock) {
+            if (!isCurrent(webSocket, run)) return
+            val existing = transport
+            if (existing != null) {
+                existing to false
+            } else if (peerUp) {
+                val replacement = newTransport(webSocket, run, room)
+                transport = replacement
+                replacement to true
+            } else {
+                return
+            }
+        }
+        if (created) onTransport(current)
+        current.deliver(bytes)
+    }
+
+    private fun newTransport(webSocket: WebSocket, run: Long, room: String): RelayTransport {
+        lateinit var replacement: RelayTransport
+        replacement = RelayTransport(
+            room = room,
+            sendBytes = { bytes -> sendBinary(webSocket, run, bytes) },
+            onLocalClose = { closeForReconnect(webSocket, run, replacement) },
+        )
+        return replacement
     }
 
     private fun sendBinary(webSocket: WebSocket, run: Long, bytes: ByteArray): Boolean = synchronized(lock) {
@@ -262,17 +308,18 @@ class RelayClient(
     }
 
     private fun closeForReconnect(webSocket: WebSocket, run: Long, closing: RelayTransport) {
-        val changed = synchronized(lock) {
+        val reconnect = synchronized(lock) {
             if (!isCurrent(webSocket, run) || transport !== closing) return
+            transport = null
+            if (!closing.receivedAny) return@synchronized false
             socket = null
             pendingPushes.clear()
-            transport = null
-            val changed = connected || peerUp
             connected = false
             peerUp = false
-            changed
+            true
         }
-        if (changed) notifyListeners()
+        if (!reconnect) return
+        notifyListeners()
         webSocket.close(1000, "relay transport closed")
         scheduleReconnect(0, run)
     }

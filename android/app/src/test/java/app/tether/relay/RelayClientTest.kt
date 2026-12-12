@@ -112,11 +112,12 @@ class RelayClientTest {
         val json = """{"title":"caller"}"""
         val results = LinkedBlockingQueue<Pair<Boolean, Int>>()
 
-        assertTrue(client.push(json) { sent, status -> results.offer(sent to status) })
+        assertTrue(client.push(json, nid = "call-7") { sent, status -> results.offer(sent to status) })
         val frame = JSONObject(requireNotNull(listener.textMessages.poll(5, TimeUnit.SECONDS)))
         val iv = frame.getString("iv")
         assertEquals("push", frame.getString("t"))
         assertEquals("dev", frame.getString("device"))
+        assertEquals("call-7", frame.getString("nid"))
         val id = frame.getString("id")
         assertTrue(id.matches(Regex("^[A-Za-z0-9_-]{1,32}$")))
         assertEquals(16, iv.length)
@@ -131,6 +132,24 @@ class RelayClientTest {
         assertEquals(200, lastPush.status)
         assertNull(lastPush.reason)
         assertTrue(lastPush.timestampMs in startedAt..System.currentTimeMillis())
+    }
+
+    @Test fun deletePushSendsOnlyThePlaintextBarkDeleteFields() = withFixture {
+        val listener = ServerListener()
+        start(listener)
+        assertTrue(awaitConnected())
+        listener.awaitSocket()
+        store.barkDevice = "dev"
+
+        assertTrue(client.pushDelete("call-7"))
+        val frame = JSONObject(requireNotNull(listener.textMessages.poll(5, TimeUnit.SECONDS)))
+
+        assertEquals(setOf("t", "id", "device", "nid", "delete", "force"), frame.keys().asSequence().toSet())
+        assertEquals("push", frame.getString("t"))
+        assertEquals("dev", frame.getString("device"))
+        assertEquals("call-7", frame.getString("nid"))
+        assertTrue(frame.getBoolean("delete"))
+        assertTrue(frame.getBoolean("force"))
     }
 
     @Test fun pushResultsMatchIdsAndReasonSpecificStatus() = withFixture {
@@ -172,8 +191,11 @@ class RelayClientTest {
         first.awaitSocket()
         listenerPeerUp(first)
         val transport = awaitTransport()
+        val inbound = LinkedBlockingQueue<ByteArray>()
         val closed = CountDownLatch(1)
-        transport.start({ _, _ -> }, { closed.countDown() })
+        transport.start({ bytes, size -> inbound.offer(bytes.copyOf(size)) }, { closed.countDown() })
+        first.sendBinary(byteArrayOf(1))
+        assertArrayEquals(byteArrayOf(1), inbound.poll(5, TimeUnit.SECONDS))
         val second = ServerListener()
         enqueue(second)
 
@@ -185,6 +207,38 @@ class RelayClientTest {
         reconnectTask()
         requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
         assertTrue(awaitConnected())
+    }
+
+    @Test fun noHandshakeCloseKeepsSocketOpenAndLaterBytesStartANewTransport() {
+        val inbound = LinkedBlockingQueue<ByteArray>()
+        Fixture(onTransport = { transport ->
+            transport.start({ bytes, size -> inbound.offer(bytes.copyOf(size)) }, {})
+        }).use { fixture ->
+            val listener = ServerListener()
+            fixture.start(listener)
+            listener.awaitSocket()
+            fixture.store.barkDevice = "dev"
+            fixture.store.barkKey = "k".repeat(32)
+            fixture.listenerPeerUp(listener)
+            val first = fixture.awaitTransport()
+
+            first.close()
+
+            assertTrue(fixture.client.connected)
+            assertTrue(fixture.client.peerUp)
+            assertTrue(fixture.client.canPush)
+            assertFalse(fixture.scheduler.hasScheduled(100))
+            assertNull(listener.closingCodes.poll(100, TimeUnit.MILLISECONDS))
+            assertEquals(1, fixture.server.requestCount)
+
+            listener.sendBinary(byteArrayOf(4, 5))
+            val replacement = fixture.awaitTransport()
+            assertNotEquals(first, replacement)
+            assertArrayEquals(byteArrayOf(4, 5), inbound.poll(5, TimeUnit.SECONDS))
+            assertTrue(fixture.client.connected)
+            assertTrue(fixture.client.peerUp)
+            assertEquals(1, fixture.server.requestCount)
+        }
     }
 
     @Test fun lateLocalCloseFromReplacedTransportCannotCloseItsReplacement() = withFixture {
@@ -375,7 +429,9 @@ class RelayClientTest {
         fun sendBinary(bytes: ByteArray) { requireNotNull(socket.get()).send(ByteString.of(*bytes)) }
     }
 
-    private inner class Fixture : AutoCloseable {
+    private inner class Fixture(
+        private val onTransport: (Transport) -> Unit = {},
+    ) : AutoCloseable {
         val server = MockWebServer()
         val store = FakeStore()
         val scheduler = TestScheduler()
@@ -388,7 +444,11 @@ class RelayClientTest {
         init {
             server.start()
             store.config = RelayConfig(server.url("/").toString().trimEnd('/'), "r".repeat(22), "phone-secret", "client-secret")
-            client = RelayClient(store, http, { transports += it; transportEvents.offer(it) }, scheduler::schedule)
+            client = RelayClient(store, http, {
+                transports += it
+                onTransport(it)
+                transportEvents.offer(it)
+            }, scheduler::schedule)
             client.addListener { stateChanges.offer(client.connected to client.peerUp) }
         }
 

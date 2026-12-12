@@ -41,6 +41,7 @@ import app.tether.telecom.CallRegistry
 import app.tether.helper.CallAudio
 import app.tether.helper.LocalMutes
 import app.tether.helper.MicPath
+import app.tether.relay.RelayCallPushTracker
 import app.tether.relay.RelayPush
 import app.tether.relay.RelayTransport
 import org.json.JSONArray
@@ -116,7 +117,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     fun callClientName(): String? = audio.announcedOwner()?.name
     private val radioPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val endedSent = ConcurrentHashMap<String, Long>()
-    private val relayRingingCalls = ConcurrentHashMap.newKeySet<String>()
+    private val relayCallPushTracker = RelayCallPushTracker()
     private val relayPushes = Executors.newSingleThreadExecutor { r -> Thread(r, "relay-push") }
     private val unreadPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var lastUnread = ""
@@ -193,7 +194,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
                     if (!app.lists.isMuted(s.thread)) wake(it)
                 }
                 if (s.box == 1 && !testNumber && !app.lists.isMuted(s.thread))
-                    app.relay.push(RelayPush.sms(app.contacts.nameFor(s.addr) ?: s.addr, s.body))
+                    app.relay.pushLazy(json = { RelayPush.sms(app.contacts.nameFor(s.addr) ?: s.addr, s.body) })
             }
         }
         // Start from the newest row now, so the first call logged after a restart is pushed live too.
@@ -969,15 +970,25 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         }
         if (relayRing || info.state != "ringing") {
             relayPushes.execute {
-                if (relayRing) {
-                    if (relayRingingCalls.add(info.cid) &&
-                        !app.relay.pushLazy(json = {
-                            RelayPush.ring(info.cid, info.name ?: info.num, relaySimLabel(info))
-                        })) {
-                        relayRingingCalls.remove(info.cid)
+                runCatching {
+                    if (relayRing) {
+                        relayCallPushTracker.ringing(
+                            cid = info.cid,
+                            request = { onResult ->
+                                app.relay.pushLazy(
+                                    json = { RelayPush.ring(info.name ?: info.num, relaySimLabel(info)) },
+                                    force = conns.none { it.isUp && it.transport is RelayTransport },
+                                    nid = "call-${info.cid}",
+                                    onResult = { sent, _ -> onResult(sent) },
+                                )
+                            },
+                            clear = { nid -> app.relay.pushDelete(nid) },
+                        )
+                    } else if (info.state != "ringing") {
+                        relayCallPushTracker.finished(info.cid) { nid -> app.relay.pushDelete(nid) }
                     }
-                } else if (relayRingingCalls.remove(info.cid)) {
-                    app.relay.push(RelayPush.clear(info.cid), force = true)
+                }.onFailure { failure ->
+                    Log.e(TAG, "relay push failed (${failure.javaClass.simpleName})")
                 }
             }
         }
