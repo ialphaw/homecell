@@ -64,6 +64,9 @@
 		D149521248EA972BE16E9637 /* CallScreenUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45231B116440607D24380490 /* CallScreenUITests.swift */; };
 		D72AB016847427FC1CDBCA98 /* PhoneViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8299BCD38C963DC339407E1 /* PhoneViews.swift */; };
 		DD4F064FFAF7B5A78E852ECD /* Perception in Frameworks */ = {isa = PBXBuildFile; productRef = B5D85145A58297617EC1837B /* Perception */; };
+		A2B0D310D0C7408FB8A10001 /* RouteTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B0D310D0C7408FB8A10002 /* RouteTest.swift */; };
+		A2B0D310D0C7408FB8A10003 /* RouteTestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B0D310D0C7408FB8A10004 /* RouteTestView.swift */; };
+		A2B0D310D0C7408FB8A10005 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = A2B0D310D0C7408FB8A10007 /* WebRTC */; };
 		E06F9F6D2BCCEDFDF25B438B /* UITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA61731764D0BD434A1ADA3 /* UITestSupport.swift */; };
 		E6A8FCAC1B885D30583D39F2 /* RichText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 037EF8B195543E690E67E6E9 /* RichText.swift */; };
 		E93D3DA259746DD05104C371 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4C01CCD9ED68CA7601027F9B /* Localizable.strings */; };
@@ -167,6 +170,8 @@
 		F5D29E8C8DEB93C464267273 /* RichTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichTextTests.swift; sourceTree = "<group>"; };
 		FA9C6AACFABF4EA19DBC8BFA /* ThreadEndTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadEndTests.swift; sourceTree = "<group>"; };
 		FE2741A875314A0305E68074 /* MicrophoneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicrophoneTests.swift; sourceTree = "<group>"; };
+		A2B0D310D0C7408FB8A10002 /* RouteTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteTest.swift; sourceTree = "<group>"; };
+		A2B0D310D0C7408FB8A10004 /* RouteTestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteTestView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -184,6 +189,7 @@
 			files = (
 				187B1AB6C8C6133973A2AA03 /* TetherCore in Frameworks */,
 				DD4F064FFAF7B5A78E852ECD /* Perception in Frameworks */,
+				A2B0D310D0C7408FB8A10005 /* WebRTC in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -292,6 +298,7 @@
 				D8299BCD38C963DC339407E1 /* PhoneViews.swift */,
 				037EF8B195543E690E67E6E9 /* RichText.swift */,
 				68E92BEFCE1B8F4B1907491F /* RootView.swift */,
+				A2B0D310D0C7408FB8A10004 /* RouteTestView.swift */,
 				7361353F386F68C30DC4FD5B /* TextSimViews.swift */,
 				1BF22F6119563FB27D2F0AB3 /* UssdSheet.swift */,
 			);
@@ -338,6 +345,7 @@
 			isa = PBXGroup;
 			children = (
 				27B65CC0FCBA237E0DB09A99 /* AppModel.swift */,
+				A2B0D310D0C7408FB8A10002 /* RouteTest.swift */,
 				1F9D8460A3567B375CDCF227 /* CallSim.swift */,
 				C0FEECE0003BC61F76A0EAD2 /* Compat.swift */,
 				6AF685271250AFA99E5FE18D /* ContactImport.swift */,
@@ -390,6 +398,7 @@
 			packageProductDependencies = (
 				5B13539DC145074D842B8CFA /* TetherCore */,
 				B5D85145A58297617EC1837B /* Perception */,
+				A2B0D310D0C7408FB8A10007 /* WebRTC */,
 			);
 			productName = Tether;
 			productReference = 2F2CA052180B01BD2A5B6260 /* Tether.app */;
@@ -469,6 +478,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A479FD9A112E65EE9A18EAC7 /* XCRemoteSwiftPackageReference "swift-perception" */,
+				A2B0D310D0C7408FB8A10006 /* XCRemoteSwiftPackageReference "WebRTC" */,
 				322B1E2488833FCA241BA106 /* XCLocalSwiftPackageReference "TetherCore" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -554,6 +564,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A6CC9975EFEB03431DC3A4AD /* AppModel.swift in Sources */,
+				A2B0D310D0C7408FB8A10001 /* RouteTest.swift in Sources */,
 				C576804291F0EE67B09C8D12 /* CallAudio.swift in Sources */,
 				F5C87C5424AE219E0C83D698 /* CallController.swift in Sources */,
 				C88E157636357DF6C84662CB /* CallIntents.swift in Sources */,
@@ -569,6 +580,7 @@
 				BF683EE7C0251D5E5FFFDA52 /* DemoData.swift in Sources */,
 				FAE810BB4A344D52557B9E5D /* InCallView.swift in Sources */,
 				9A394F51878AC0F2FC796A3D /* LinkViews.swift in Sources */,
+				A2B0D310D0C7408FB8A10003 /* RouteTestView.swift in Sources */,
 				BACD7C8A46DAF4950934C08E /* MessagesViews.swift in Sources */,
 				0495A3D4CF6843C9FDDD63B8 /* Microphone.swift in Sources */,
 				59E68ACF2F32F076A914B45E /* Notifications.swift in Sources */,
@@ -911,6 +923,14 @@
 				minimumVersion = 2.0.9;
 			};
 		};
+		A2B0D310D0C7408FB8A10006 /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 159.0.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -922,6 +942,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A479FD9A112E65EE9A18EAC7 /* XCRemoteSwiftPackageReference "swift-perception" */;
 			productName = Perception;
+		};
+		A2B0D310D0C7408FB8A10007 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A2B0D310D0C7408FB8A10006 /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
 		};
 		C92CF67A40D9E6FD78EB89D6 /* TetherCore */ = {
 			isa = XCSwiftPackageProductDependency;

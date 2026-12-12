@@ -333,6 +333,8 @@ private struct RelaySettingsSection: View {
                 ? String(localized: "Connected") : String(localized: "Not connected"))
             LabeledContent("A52 online", value: model.linkState.isConnected
                 ? String(localized: "Yes") : String(localized: "No"))
+            NavigationLink("Route test (experiment)") { RouteTestView() }
+                .disabled(!model.relaySocketConnected)
             TextField("Bark device key", text: Binding(
                 get: { model.barkDeviceKey },
                 set: { model.setBarkDeviceKey($0) }

@@ -58,7 +58,11 @@ public final class TetherLink: NSObject {
     public let queue: DispatchQueue
     public private(set) var state: State = .unpaired { didSet { if state != oldValue { delegate?.link(self, didChange: state) } } }
     public var log: (String) -> Void = { print("[link] \($0)") }
+    /// Receives raw relay signaling frames on the link queue.
+    public var onRelaySignal: (@Sendable (String) -> Void)?
 
+    private let relaySocketStatusLock = NSLock()
+    private var relaySocketOpenSnapshot = false
     private let store: IdentityStore
     private var central: CBCentralManager!
     private let pathMonitor = NWPathMonitor()
@@ -233,6 +237,22 @@ public final class TetherLink: NSObject {
             guard let r = try? session.seal(channel: Proto.channelAudio, frame.encoded()) else { return }
             self.write(r.encoded())
         }
+    }
+
+    /// Sends a raw text signaling frame over the current relay WebSocket.
+    /// Returns false when no open relay socket is available.
+    @discardableResult
+    public func sendRelaySignal(_ json: String) -> Bool {
+        relaySocketStatusLock.lock()
+        let connected = relaySocketOpenSnapshot
+        relaySocketStatusLock.unlock()
+        guard connected else { return false }
+
+        queue.async {
+            guard let socket = self.relaySocket, self.relaySocketOpen else { return }
+            self.sendRelayText(json, to: socket, generation: self.relaySocketGeneration)
+        }
+        return true
     }
 
     // MARK: - Internals
@@ -732,6 +752,12 @@ public final class TetherLink: NSObject {
 
     private func handleRelayText(_ text: String) {
         guard store.relay != nil, isPaired else { return }
+        if let data = text.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           object["t"] as? String == "sig" {
+            onRelaySignal?(text)
+            return
+        }
         switch RelayFrames.parse(text) {
         case .peer(up: true):
             relayPeerIsUp = true
@@ -779,6 +805,9 @@ public final class TetherLink: NSObject {
     }
 
     private func setRelaySocketOpen(_ open: Bool) {
+        relaySocketStatusLock.lock()
+        relaySocketOpenSnapshot = open
+        relaySocketStatusLock.unlock()
         guard relaySocketOpen != open else { return }
         relaySocketOpen = open
         delegate?.link(self, relayConnectionChanged: open)

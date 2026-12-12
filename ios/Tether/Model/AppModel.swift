@@ -79,6 +79,7 @@ final class AppModel {
         return ContactsSource(rawValue: UserDefaults.standard.string(forKey: ContactsSource.key) ?? "") ?? .iphone
     }
     @PerceptionIgnored let link: TetherLink
+    @PerceptionIgnored let routeTest: RouteTestRunner
     /// The Android phone's contacts in this iPhone's Contacts (Link › Numbers in other apps; off by default).
     @PerceptionIgnored lazy var contactsMirror: ContactsMirror = {
         let m = ContactsMirror()
@@ -207,6 +208,13 @@ final class AppModel {
     private init() {
         data = AppModel.demoMode || AppModel.runningTests ? Snapshot() : store.load()
         link = TetherLink(store: identity, restoreID: "app.tether.central")
+        let routeTestRunner = RouteTestRunner(link: link)
+        routeTest = routeTestRunner
+        link.onRelaySignal = { [weak routeTestRunner] raw in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolatedCompat { routeTestRunner?.receiveSignal(raw) }
+            }
+        }
         extensionPort = LinkExtensionPort(link: link)
         phoneContacts.onReload = { [weak self] in self?.reloadPhoneContacts() }
         phoneContacts.onContactsChanged = { [weak self] in self?.rebuildIndex() }

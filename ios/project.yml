@@ -21,6 +21,9 @@ packages:
   Perception:
     url: https://github.com/pointfreeco/swift-perception
     from: 2.0.9
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    from: 159.0.0
 targets:
   Tether:
     type: application
@@ -32,6 +35,8 @@ targets:
         product: TetherCore
       - package: Perception
         product: Perception
+      - package: WebRTC
+        product: WebRTC
     configFiles:
       Debug: Config/Tether.xcconfig
       Release: Config/Tether.xcconfig
