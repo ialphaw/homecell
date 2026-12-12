@@ -32,6 +32,8 @@ final class PhoneUITests: TetherUITestCase {
     func testRecentsSearch() {
         launch()
         openTab("Recents")
+        wait(element("recents.list"))
+        element("recents.list").swipeDown()
         let field = wait(app.searchFields.firstMatch)
         tap(field)
         field.typeText("Nima")

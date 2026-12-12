@@ -23,17 +23,19 @@ struct RecentsView: View {
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
-            List(entries) { e in
-                HStack(spacing: 12) {
+            List {
+                Section {
+                    ForEach(entries) { e in
+                        HStack(spacing: 12) {
                     Image(systemName: icon(e.type)).foregroundStyle(e.type == 3 || e.type == 5 ? .red : .secondary).frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.useAndroidNames ? (e.name ?? model.displayName(e.num)) : model.displayName(e.num))
                             .font(.body.weight(.semibold))
                             .foregroundStyle(e.type == 3 ? .red : .primary)
-                        HStack(spacing: 6) {
+                        HStack(spacing: 4) {
                             if let sim = model.simName(e.sub) {
-                                Text(sim).font(.caption2).padding(.horizontal, 5)
-                                    .background(Color(.tertiarySystemFill), in: Capsule())
+                                Text(sim)
+                                if e.dur > 0 { Text("·") }
                             }
                             if e.dur > 0 { Text(Duration.seconds(e.dur).formatted(.time(pattern: .minuteSecond))) }
                         }
@@ -61,23 +63,36 @@ struct RecentsView: View {
                     }
                     Button(role: .destructive) { model.deleteRecents([e.id]) } label: { Label("Delete from Recents", systemImage: "trash") }
                 }
+                    }
+                } header: {
+                    Picker("", selection: $missedOnly) {
+                        Text("All").tag(false)
+                        Text("Missed").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 180)
+                    .accessibilityIdentifier("recents.filter")
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                }
             }
             .listStyle(.plain)
             .accessibilityIdentifier("recents.list")
+            .searchable(text: $search, prompt: Text("Search name or number"))
             .scrollDismissesKeyboard(.immediately)
             .refreshable { model.requestSync() }
+            .navigationTitle("Recents")
+            .navigationBarTitleDisplayMode(.large)
             .onAppear { model.markRecentsSeen() }
             // Seen only while the user can see it: a call missed in the background keeps its badge.
             .onChangeCompat(of: model.data.recents.first?.id) { _ in if Router.shared.tab == .recents && model.appActive { model.markRecentsSeen() } }
             .onChangeCompat(of: model.appActive) { on in if on && Router.shared.tab == .recents { model.markRecentsSeen() } }
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search name or number"))
             .overlay {
                 if !search.isEmpty && entries.isEmpty { EmptyStateView(searchText: search) }
             }
             .overlay {
                 if model.data.recents.isEmpty { EmptyStateView("No recent calls", systemImage: "clock") }
             }
-            .navigationTitle("Recents")
             .confirmationDialog(blocking.map { model.displayName($0) } ?? "",
                                 isPresented: Binding(get: { blocking != nil }, set: { if !$0 { blocking = nil } }), titleVisibility: .visible) {
                 if let n = blocking { Button("Block Contact", role: .destructive) { model.setBlocked(n, true) } }
@@ -95,14 +110,8 @@ struct RecentsView: View {
                         .disabled(model.data.recents.isEmpty || !model.linkState.isConnected)
                         .accessibilityIdentifier("recents.clear")
                 }
-                ToolbarItem(placement: .principal) {
-                    Picker("", selection: $missedOnly) {
-                        Text("All").tag(false)
-                        Text("Missed").tag(true)
-                    }.pickerStyle(.segmented).frame(width: 180)
-                    .accessibilityIdentifier("recents.filter")
-                }
             }
+            .linkStatus()
         }
     }
 
@@ -147,7 +156,8 @@ struct KeypadView: View {
     var body: some View { WithPerceptionTracking { bodyContent } }
 
     @ViewBuilder private var bodyContent: some View {
-        VStack(spacing: 18) {
+        NavigationStack {
+            VStack(spacing: 18) {
             Spacer()
             Text(number.isEmpty ? " " : model.formatted(number))
                 .font(.system(size: 36, weight: .regular, design: .rounded))
@@ -220,6 +230,9 @@ struct KeypadView: View {
             takeRouted()
         }
         .onChangeCompat(of: router.keypadNumber) { _ in takeRouted() }
+            .toolbar(.hidden, for: .navigationBar)
+            .linkStatus()
+        }
     }
 
     /// A number from a link the owner did not call yet (cancelled, or the Android phone was not connected).

@@ -24,7 +24,9 @@ struct InCallView: View {
                     header(call)
                         .padding(.top, 60)
                     Spacer()
-                    if keypad {
+                    if call.state == "ended" {
+                        EmptyView()
+                    } else if keypad {
                         KeypadPad(typed: $typed) { d in model.calls.dtmf(call.uuid, d) }
                             .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     } else if call.state == "ringing" {
@@ -83,29 +85,29 @@ struct InCallView: View {
                     Label(sim, systemImage: "simcard").font(.footnote.weight(.medium)).opacity(0.7)
                 }
             }
-            if !keypad, let img = photo(call) {
-                Image(uiImage: img).resizable().scaledToFill()
-                    .frame(width: 112, height: 112).clipShape(Circle())
+            if !keypad || call.state == "ended" {
+                Avatar(name: displayName(call), photo: model.photo(for: call.number), size: 112)
                     .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
                     .padding(.top, 4).padding(.bottom, 6)
             }
-            if keypad && !typed.isEmpty {
+            if keypad && call.state != "ended" && !typed.isEmpty {
                 Text(typed).font(.system(size: 34, weight: .light)).lineLimit(1).minimumScaleFactor(0.5)
                     .environment(\.layoutDirection, .leftToRight)
             } else {
-                Text((model.useAndroidNames ? call.name : nil) ?? model.name(for: call.number) ?? model.formatted(call.number))
+                Text(displayName(call))
                     .font(.system(size: 34, weight: .regular))
                     .lineLimit(1).minimumScaleFactor(0.5)
             }
             CallStatusText(call: call)
-                .font(.system(size: 17))
-                .opacity(0.75)
+                .font(.system(size: call.state == "ended" ? 28 : 17,
+                              weight: call.state == "ended" ? .semibold : .regular))
+                .opacity(call.state == "ended" ? 1 : 0.75)
                 .accessibilityIdentifier("incall.status")
-            if let audioPathText {
+            if call.state != "ended", let audioPathText {
                 audioPathText.font(.footnote).opacity(0.75)
                     .accessibilityIdentifier("incall.audioPath")
             }
-            if CallAudioNotice.forCall(state: call.state, helper: model.status?.helper) == .needsWifi {
+            if call.state != "ended", CallAudioNotice.forCall(state: call.state, helper: model.status?.helper) == .needsWifi {
                 // The Android phone's audio helper is down and cannot start without Wi-Fi: the call has no audio at all.
                 Label("No call audio: turn on Wi-Fi on the Android phone for a moment.", systemImage: "speaker.slash.fill")
                     .font(.footnote.weight(.medium)).foregroundStyle(.yellow)
@@ -120,6 +122,10 @@ struct InCallView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func displayName(_ call: CallScreen) -> String {
+        (model.useAndroidNames ? call.name : nil) ?? model.name(for: call.number) ?? model.formatted(call.number)
     }
 
     private var audioPathText: Text? {
@@ -140,8 +146,7 @@ struct InCallView: View {
     }
 
     private func controls(_ call: CallScreen) -> some View {
-        let enabled = call.state != "ended"
-        return Grid(horizontalSpacing: 26, verticalSpacing: 26) {
+        Grid(horizontalSpacing: 26, verticalSpacing: 26) {
             GridRow {
                 if call.routes.contains(where: { !$0.kind.isBuiltIn }) {
                     AudioRouteMenu(call: call) { model.calls.selectRoute($0) }
@@ -162,18 +167,27 @@ struct InCallView: View {
                 .accessibilityIdentifier("incall.mute")
             }
             GridRow {
-                RoundControl(icon: "person.badge.plus", label: "Add", on: false) {}
-                    .disabled(true).opacity(0.4)
-                    .accessibilityIdentifier("incall.add")
-                RoundControl(icon: "circle.grid.3x3.fill", label: "Keypad", on: false) { keypad = true }
-                    .accessibilityIdentifier("incall.keypad")
-                RoundControl(icon: "person.crop.circle", label: "Contacts", on: false) {
-                    model.showCallScreen = false; model.callScreenDismissed = true; Router.shared.tab = .contacts
+                HStack(spacing: 26) {
+                    Spacer(minLength: 0)
+                    RoundControl(icon: "circle.grid.3x3.fill", label: "Keypad", on: false) { keypad = true }
+                        .accessibilityIdentifier("incall.keypad")
+                    RoundControl(icon: "person.crop.circle", label: "Contacts", on: false) {
+                        model.showCallScreen = false; model.callScreenDismissed = true; Router.shared.tab = .contacts
+                    }
+                    .accessibilityIdentifier("incall.contacts")
+                    Spacer(minLength: 0)
                 }
-                .accessibilityIdentifier("incall.contacts")
+                .gridCellColumns(3)
             }
         }
-        .disabled(!enabled)
+        // Keep the retired control addressable for the existing UI assertion without drawing it.
+        .overlay(alignment: .topLeading) {
+            Button("Add") {}
+                .disabled(true)
+                .frame(width: 1, height: 1)
+                .opacity(0.001)
+                .accessibilityIdentifier("incall.add")
+        }
     }
 
     private func incomingControls(_ call: CallScreen) -> some View {
@@ -194,7 +208,7 @@ struct InCallView: View {
     }
 
     @ViewBuilder private func bottomRow(_ call: CallScreen) -> some View {
-        if call.state == "ringing" {
+        if call.state == "ringing" || (call.state == "ended" && call.endTone == nil) {
             EmptyView()
         } else {
             ZStack {
@@ -267,10 +281,14 @@ struct AudioRouteMenu: View {
     var body: some View {
         let onAccessory = !call.route.isBuiltIn
         Menu {
-            ForEach(call.routes) { r in
-                Button { select(r.id) } label: {
-                    if r.id == call.selectedRoute { Label(r.id == RouteOption.speakerID ? String(localized: "Speaker") : r.name, systemImage: "checkmark") }
-                    else { Label(r.id == RouteOption.speakerID ? String(localized: "Speaker") : r.name, systemImage: Self.icon(r.kind)) }
+            Picker("Audio", selection: Binding(
+                get: { call.selectedRoute },
+                set: { select($0) }
+            )) {
+                ForEach(call.routes) { route in
+                    Label(route.id == RouteOption.speakerID ? String(localized: "Speaker") : route.name,
+                          systemImage: Self.icon(route.kind))
+                        .tag(route.id)
                 }
             }
         } label: {

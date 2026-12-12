@@ -1,0 +1,166 @@
+import XCTest
+
+/// Screenshot tour for UI review (not a behaviour test): visits every main screen and state with the demo data and
+/// keeps one screenshot per step in the test result. Run with
+/// `-only-testing:TetherUITests/ScreenTourUITests`; export with `xcrun xcresulttool export attachments`.
+final class ScreenTourUITests: TetherUITestCase {
+
+    override func setUpWithError() throws {
+        continueAfterFailure = true
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    /// Waits briefly for an element without failing the tour when it is missing.
+    @discardableResult
+    private func soft(_ e: XCUIElement, _ seconds: TimeInterval = 6) -> Bool { e.waitForExistence(timeout: seconds) }
+
+    private func softTap(_ e: XCUIElement) { if soft(e), e.isHittable { e.tap() } }
+
+    func test01Tabs() {
+        launch()
+        soft(app.tabBars.firstMatch, 15)
+        for tab in ["Recents", "Contacts", "Keypad", "Messages", "Link"] {
+            softTap(app.tabBars.buttons[tab])
+            sleep(1)
+            shot("tab-\(tab)")
+        }
+        softTap(app.tabBars.buttons["Link"])
+        app.swipeUp(); sleep(1); shot("tab-Link-2")
+        app.swipeUp(); sleep(1); shot("tab-Link-3")
+        app.swipeUp(); sleep(1); shot("tab-Link-4")
+    }
+
+    func test02Messages() {
+        launch()
+        softTap(app.tabBars.buttons["Messages"])
+        softTap(conversation(1)); sleep(1); shot("messages-thread")
+        launch(["-TetherDemoCompose"]); sleep(2); shot("messages-compose")
+        launch(["-TetherDemoRich"]); softTap(app.tabBars.buttons["Messages"]); softTap(conversation(1)); sleep(1); shot("messages-rich")
+    }
+
+    func test03Contacts() {
+        launch()
+        softTap(app.tabBars.buttons["Contacts"])
+        softTap(element("contact.2")); sleep(1); shot("contact-detail")
+    }
+
+    func test04Calls() {
+        launch(["-TetherDemoCall"]); soft(element("incall.end"), 15); sleep(1); shot("call-active")
+        softTap(element("incall.keypad")); sleep(1); shot("call-keypad")
+        launch(["-TetherDemoCall", "-TetherDemoDialing"]); soft(element("incall.end"), 15); sleep(1); shot("call-dialing")
+        launch(["-TetherDemoCall", "-TetherDemoRoutes"]); soft(element("incall.end"), 15)
+        softTap(element("incall.speaker")); sleep(1); shot("call-audio-menu")
+        launch(["-TetherDemoCall", "-TetherDemoBusy"]); sleep(3); shot("call-busy")
+        launch(["-TetherDemoCall", "-TetherDemoCallFailed"]); sleep(3); shot("call-failed")
+    }
+
+    func test05LinkStates() {
+        launch(["-TetherDemoSearching"]); sleep(3); shot("link-searching")
+        launch(["-TetherDemoPair"], linked: false); sleep(3); shot("link-pair")
+        launch(["-TetherDemoPairManual"], linked: false); sleep(3); shot("link-pair-manual")
+        launch(["-TetherDemoPhoneTools"]); sleep(3); shot("link-phone-tools")
+        launch(["-TetherDemoReport"]); sleep(3); shot("link-report")
+        launch(["-TetherDemoNoWifi"]); sleep(3); shot("link-nowifi")
+        launch([], linked: false); sleep(3); shot("unlinked-home")
+    }
+
+    func test06Persian() {
+        launch(persian: true)
+        soft(app.tabBars.firstMatch, 15)
+        for i in 0..<5 {
+            let b = app.tabBars.buttons.element(boundBy: i)
+            if b.exists { b.tap(); sleep(1); shot("fa-tab-\(i)") }
+        }
+        launch(["-TetherDemoCall"], persian: true); sleep(3); shot("fa-call-active")
+    }
+}
+
+/// Motion tour for UI review (not a behaviour test): runs common interactions with animations on while the screen is
+/// recorded (`xcrun simctl io <device> recordVideo`). Each step prints `MOTION <epoch seconds> <name>` so the frames
+/// of that transition can be cut from the video.
+final class MotionTourUITests: TetherUITestCase {
+
+    override func setUpWithError() throws { continueAfterFailure = true }
+
+    private func mark(_ name: String) { print("MOTION \(Date().timeIntervalSince1970) \(name)") }
+
+    /// Marks the step, runs it, then leaves the screen still so the next step starts from rest.
+    private func step(_ name: String, _ body: () -> Void) {
+        mark(name); body(); Thread.sleep(forTimeInterval: 2)
+    }
+
+    private func tapIfThere(_ e: XCUIElement) { if e.waitForExistence(timeout: 6), e.isHittable { e.tap() } }
+
+    func testMotion() {
+        launch(animated: true)
+        _ = app.tabBars.firstMatch.waitForExistence(timeout: 15); sleep(2)
+        for tab in ["Contacts", "Keypad", "Messages", "Link", "Recents"] {
+            step("tab-\(tab)") { tapIfThere(app.tabBars.buttons[tab]) }
+        }
+        step("recents-missed") { tapIfThere(app.buttons["Missed"]) }
+        step("recents-all") { tapIfThere(app.buttons["All"]) }
+        step("recents-scroll") { app.swipeUp() }
+        step("tab-Messages-2") { tapIfThere(app.tabBars.buttons["Messages"]) }
+        step("thread-push") { tapIfThere(conversation(1)) }
+        step("thread-pop") { goBack() }
+        step("messages-scroll") { app.swipeUp() }
+        step("tab-Contacts-2") { tapIfThere(app.tabBars.buttons["Contacts"]) }
+        step("contact-push") { tapIfThere(element("contact.2")) }
+        step("contact-pop") { goBack() }
+        step("tab-Keypad-2") { tapIfThere(app.tabBars.buttons["Keypad"]) }
+        step("keypad-press") { for d in ["5", "5", "5"] { tapIfThere(app.buttons[d]) } }
+        step("tab-Link-2") { tapIfThere(app.tabBars.buttons["Link"]) }
+        step("link-scroll") { app.swipeUp(); app.swipeUp() }
+        launch(["-TetherDemoCall"], animated: true); sleep(3)
+        step("call-keypad-open") { tapIfThere(element("incall.keypad")) }
+        step("call-keypad-press") { for d in ["1", "2"] { tapIfThere(app.buttons[d]) } }
+        step("call-keypad-hide") { tapIfThere(app.buttons["Hide"]) }
+        step("call-minimize") { tapIfThere(app.buttons.element(boundBy: 0)) }
+        mark("end")
+    }
+    /// The call screen: every button, the audio route menu, minimise and return, hang-up, and the other call states.
+    func testMotionRoutes() {
+        launch(["-TetherDemoCall", "-TetherDemoRoutes"], animated: true); sleep(4)
+        let audio = app.buttons["Audio"].firstMatch
+        step("routes-open") { tapIfThere(audio) }
+        step("routes-pick") { tapIfThere(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Headset'")).firstMatch) }
+        step("routes-open-2") { tapIfThere(audio) }
+        step("routes-speaker") { tapIfThere(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Speaker'")).firstMatch) }
+        step("routes-open-3") { tapIfThere(audio) }
+        step("routes-dismiss") { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap() }
+        mark("end")
+    }
+
+    func testMotionCall() {
+        launch(["-TetherDemoCall", "-TetherDemoDialing"], animated: true); sleep(4)
+        mark("call-dialing-idle"); sleep(2)
+        launch(["-TetherDemoCall"], animated: true); sleep(4)
+        for id in ["speaker", "speaker", "mute", "mute", "hold", "hold"] {
+            step("call-\(id)") { tapIfThere(element("incall.\(id)")) }
+        }
+        step("call-keypad-open") { tapIfThere(element("incall.keypad")) }
+        step("call-keypad-press") { for d in ["1", "2", "3"] { tapIfThere(app.buttons[d]) } }
+        step("call-keypad-hide") { tapIfThere(element("incall.keypad.hide")) }
+        step("call-contacts") { tapIfThere(element("incall.contacts")) }
+        step("call-contacts-close") { app.swipeDown(velocity: .fast) }
+        step("call-hide") { tapIfThere(element("incall.hide")) }
+        step("call-return") { tapIfThere(element("call.return")) }
+        step("call-end") { tapIfThere(element("incall.end")) }
+        launch(["-TetherDemoCall", "-TetherDemoRoutes"], animated: true); sleep(4)
+        let audio = app.buttons["Audio"].firstMatch
+        step("call-routes-open") { tapIfThere(audio) }
+        step("call-routes-pick") { tapIfThere(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'AirPods' OR label CONTAINS[c] 'iPhone'")).firstMatch) }
+        step("call-routes-open-2") { tapIfThere(audio) }
+        step("call-routes-speaker") { tapIfThere(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Speaker'")).firstMatch) }
+        launch(["-TetherDemoCall", "-TetherDemoBusy"], animated: true); mark("call-busy"); sleep(5)
+        launch(["-TetherDemoCall", "-TetherDemoCallFailed"], animated: true); mark("call-failed"); sleep(5)
+        mark("end")
+    }
+}
+

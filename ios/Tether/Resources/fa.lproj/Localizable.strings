@@ -450,3 +450,21 @@
 /* Link › Messages › SIM for texts */
 "SIM for texts" = "سیم‌کارت پیامک‌ها";
 "A new message starts on this SIM. A conversation starts on the SIM its other side last wrote to, so a reply goes out on the SIM the text came in on, or on the SIM you chose in that conversation. Phone's default: the Android phone's default for texts." = "پیام جدید با این سیم‌کارت شروع می‌شود. هر گفتگو با همان سیم‌کارتی شروع می‌شود که طرف مقابل آخرین بار به آن پیام داده است؛ یعنی پاسخ با همان سیم‌کارتی می‌رود که پیام با آن رسیده، یا با سیم‌کارتی که خودتان در همان گفتگو انتخاب کرده‌اید. «پیش‌فرض گوشی» یعنی سیم‌کارت پیش‌فرض پیامک در گوشی اندروید.";
+"Advanced" = "پیشرفته";
+"More information" = "اطلاعات بیشتر";
+"Keep Tether open in the background to stay connected." = "برای حفظ اتصال، تتر را در پس‌زمینه باز نگه دارید.";
+"Share Android internet with this iPhone." = "اینترنت اندروید را با این آیفون به اشتراک بگذارید.";
+"Use the Android phone's VPN on this iPhone." = "از VPN گوشی اندروید در این آیفون استفاده کنید.";
+"Carrier codes may cost money; Find phone rings the Android phone." = "کدهای اپراتور ممکن است هزینه داشته باشند؛ «پیدا کردن گوشی» گوشی اندروید را زنگ می‌زند.";
+"Choose how calls and contacts work outside this app." = "نحوهٔ کار تماس‌ها و مخاطبین بیرون از این برنامه را انتخاب کنید.";
+"Refresh the app before it expires." = "پیش از انقضای برنامه، آن را رفرش کنید.";
+"Call audio depends on the Android phone's setup." = "صدای تماس به تنظیمات گوشی اندروید بستگی دارد.";
+"Keep Tether open to stay connected." = "برای حفظ اتصال، تتر را در پس‌زمینه باز نگه دارید.";
+"Join the Android hotspot for internet." = "برای استفاده از اینترنت به هات‌اسپات اندروید وصل شوید.";
+"Shared by devices; stored on Android." = "روی گوشی اندروید ذخیره و با دستگاه‌ها به‌اشتراک گذاشته می‌شود.";
+"Use Android VPN on this iPhone." = "از VPN اندروید در این آیفون استفاده کنید.";
+"Manage calls and contacts here." = "تماس‌ها و مخاطبین را از اینجا مدیریت کنید.";
+"Carrier codes may cost money." = "کدهای اپراتور ممکن است هزینه داشته باشند.";
+"Call audio depends on Android setup." = "صدای تماس به تنظیمات اندروید بستگی دارد.";
+"Choose which SIM places calls." = "سیم‌کارت تماس را انتخاب کنید.";
+"Choose which SIM sends texts." = "سیم‌کارت پیامک را انتخاب کنید.";

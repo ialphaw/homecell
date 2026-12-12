@@ -175,6 +175,7 @@ struct MessagesView: View {
             .scrollDismissesKeyboard(.immediately)
             .refreshable { model.requestSync() }
             .navigationTitle(unreadOnly ? LocalizedStringKey("Unread") : LocalizedStringKey("Messages"))
+            .navigationBarTitleDisplayMode(.large)
             .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -253,6 +254,7 @@ struct MessagesView: View {
                 }
                 #endif
             }
+            .linkStatus()
         }
     }
 
@@ -272,12 +274,13 @@ struct ConversationRow: View {
 
     @ViewBuilder private var bodyContent: some View {
         HStack(spacing: 10) {
-            // Unread marker, where Messages puts it.
-            Circle().fill(conversation.unread > 0 ? Color.blue : Color.clear).frame(width: 10, height: 10)
             Avatar(name: model.displayName(conversation.address), photo: model.photo(for: conversation.address), size: 46)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(model.displayName(conversation.address)).font(.body.weight(.semibold)).lineLimit(1)
+                    HStack(spacing: 5) {
+                        Circle().fill(conversation.unread > 0 ? Color.blue : Color.clear).frame(width: 8, height: 8)
+                        Text(model.displayName(conversation.address)).font(.body.weight(.semibold)).lineLimit(1)
+                    }
                     if model.isMuted(conversation.thread) {
                         Image(systemName: "moon.fill").font(.caption).foregroundStyle(.secondary)
                             .accessibilityLabel(Text("Alerts hidden"))
@@ -289,16 +292,20 @@ struct ConversationRow: View {
                     Spacer()
                     Text(shortTime(conversation.last.date)).font(.subheadline).foregroundStyle(.secondary)
                 }
-                Text(MessageText.plain(conversation.last.body)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .topLeading)
-                if let sim = model.simName(conversation.last.sub) {
-                    Label(sim, systemImage: "simcard").font(.caption2).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+                HStack(alignment: .top, spacing: 6) {
+                    Text(MessageText.plain(conversation.last.body)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    Spacer(minLength: 0)
+                    if let sim = model.simName(conversation.last.sub) {
+                        Label(sim, systemImage: "simcard")
+                            .font(.caption2).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+                    }
                 }
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .topLeading)
             }
         }
         .padding(.vertical, 2)
         .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 14))
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 76 }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 69 }
     }
 }
 
@@ -492,18 +499,14 @@ struct ThreadView: View {
                     .accessibilityIdentifier("thread.title")
                 }
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                if !selecting {
-                    Button { model.call(address, rememberedFor: address) } label: { Image(systemName: "phone") }
-                        .disabled(!model.linkState.isConnected || address.isEmpty)
-                        .accessibilityIdentifier("thread.call")
-                }
-            }
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if selecting {
                     Button { finishSelecting() } label: { Text("Done").fontWeight(.semibold) }
                         .accessibilityIdentifier("thread.done")
                 } else {
+                    Button { model.call(address, rememberedFor: address) } label: { Image(systemName: "phone") }
+                        .disabled(!model.linkState.isConnected || address.isEmpty)
+                        .accessibilityIdentifier("thread.call")
                     Menu {
                         let muted = model.isMuted(thread)
                         Color.clear.frame(width: 0, height: 0).onAppear { focused = false }

@@ -21,10 +21,12 @@ class TetherUITestCase: XCTestCase {
     /// Starts the app with the demo data. `linked`: it acts as if paired and linked (-TetherDemoLinked), so what needs
     /// the Android phone is enabled; nothing is sent anywhere. `persian`: Persian, right to left.
     @discardableResult
-    func launch(_ extra: [String] = [], linked: Bool = true, persian: Bool = false) -> XCUIApplication {
+    func launch(_ extra: [String] = [], linked: Bool = true, persian: Bool = false, animated: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        // Quiet: no notification permission alert over the screens. NoAnimations: no step waits for one to finish.
-        var args = ["-TetherDemo", "-TetherDemoQuiet", "-TetherDemoNoAnimations"]
+        // Quiet: no notification permission alert over the screens. NoAnimations: no step waits for one to finish
+        // (`animated`: keep them, for the motion tour that records the screen).
+        var args = ["-TetherDemo", "-TetherDemoQuiet"]
+        if !animated { args.append("-TetherDemoNoAnimations") }
         if linked { args.append("-TetherDemoLinked") }
         args += extra
         args += persian ? ["-AppleLanguages", "(fa)", "-AppleLocale", "fa_IR"]

@@ -31,7 +31,6 @@ struct RootView: View {
         VStack(spacing: 0) {
             ReturnToCallBanner()
             RemoteCallBanner()
-            if model.isPaired || router.tab != .link { StatusStrip() }
             TabView(selection: $router.tab) {
                 RecentsView()
                     .tabItem { Label("Recents", systemImage: "clock") }
@@ -57,7 +56,9 @@ struct RootView: View {
                 Text(err)
                     .font(.footnote)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(.thinMaterial, in: Capsule())
+                    .foregroundStyle(.primary)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
                     .padding(.bottom, 64)
                     .onTapGesture { model.lastError = nil }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -67,8 +68,10 @@ struct RootView: View {
             if let n = model.notice {
                 Label(n, systemImage: "checkmark.circle.fill")
                     .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(.thinMaterial, in: Capsule())
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
                     .padding(.bottom, 64)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -121,7 +124,6 @@ struct RootView: View {
             UssdSheet().environment(\.appModel, AppModel.shared)
         }
         .modifier(CallSimQuestion())
-        .preferredColorScheme(.dark)
         .tint(Color("AccentColor"))
         .task {
             if !model.isPaired { router.tab = .link }
@@ -149,7 +151,8 @@ struct RemoteCallBanner: View {
                 } label: {
                     Text("Move here").font(.footnote.weight(.semibold))
                         .padding(.horizontal, 12).padding(.vertical, 5)
-                        .background(.white.opacity(0.22), in: Capsule())
+                        .background(.white.opacity(0.18), in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
             }
@@ -169,7 +172,8 @@ struct StatusStrip: View {
     @ViewBuilder private var bodyContent: some View {
         HStack(spacing: 10) {
             Circle().fill(dotColor).frame(width: 8, height: 8)
-            Text(stateText).font(.caption.weight(.semibold))
+            Text(verbatim: linkStateDescription(model.linkState, isPaired: model.isPaired))
+                .font(.caption.weight(.semibold))
             Spacer(minLength: 4)
             if let s = model.status, model.linkState.isConnected || AppModel.demoMode {
                 ForEach(s.sims) { sim in SimStatus(sim: sim, showName: s.sims.count > 1) }
@@ -201,16 +205,6 @@ struct StatusStrip: View {
         return Color(.secondarySystemBackground)
     }
 
-    private var stateText: LocalizedStringKey {
-        switch model.linkState {
-        case .connected: "Connected"
-        case .connecting, .handshaking: "Connecting…"
-        case .poweredOff: "Bluetooth is off"
-        case .unauthorized: "Bluetooth not allowed"
-        case .unpaired: "Not paired"
-        case .searching: model.isPaired ? "Searching…" : "Not paired"
-        }
-    }
 
     private func batteryIcon(_ p: Int) -> String {
         switch p {
@@ -220,6 +214,72 @@ struct StatusStrip: View {
         case ..<88: "battery.75"
         default: "battery.100"
         }
+    }
+}
+
+private struct LinkStatusModifier: ViewModifier {
+    @Environment(\.appModel) private var model
+
+    func body(content: Content) -> some View {
+        WithPerceptionTracking {
+            if #available(iOS 26.0, *) {
+                content
+                    .navigationSubtitle(subtitle)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if model.isPaired, !model.linkState.isConnected, model.linkState != .searching {
+                            Label {
+                                Text(verbatim: linkStateDescription(model.linkState, isPaired: model.isPaired))
+                            } icon: {
+                                Image(systemName: "exclamationmark.circle.fill")
+                            }
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Color.red.opacity(0.1))
+                        }
+                    }
+            } else {
+                content.safeAreaInset(edge: .top, spacing: 0) {
+                    StatusStrip()
+                }
+            }
+        }
+    }
+
+    private var subtitle: Text {
+        var parts = [linkStateDescription(model.linkState, isPaired: model.isPaired)]
+        if let status = model.status, model.linkState.isConnected || AppModel.demoMode {
+            parts.append(contentsOf: status.sims.map(simSummary))
+            parts.append("\(status.battery)%")
+        }
+        return Text(verbatim: parts.joined(separator: " · "))
+    }
+
+    private func simSummary(_ sim: SimInfo) -> String {
+        let name = sim.name.isEmpty
+            ? String.localizedStringWithFormat(String(localized: "SIM %lld"), sim.slot + 1)
+            : sim.name
+        let network: String?
+        if sim.hasService {
+            network = sim.net
+        } else {
+            network = sim.service == "emergency" ? "SOS" : String(localized: "No service")
+        }
+        guard let network, !network.isEmpty else { return name }
+        return "\(name) \(network)"
+    }
+}
+
+private func linkStateDescription(_ state: TetherLink.State, isPaired: Bool) -> String {
+    switch state {
+    case .connected: String(localized: "Connected")
+    case .connecting, .handshaking: String(localized: "Connecting…")
+    case .poweredOff: String(localized: "Bluetooth is off")
+    case .unauthorized: String(localized: "Bluetooth not allowed")
+    case .unpaired: String(localized: "Not paired")
+    case .searching: isPaired ? String(localized: "Searching…") : String(localized: "Not paired")
     }
 }
 
@@ -268,12 +328,12 @@ struct Avatar: View {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
                 ZStack {
-                    LinearGradient(colors: [Color(red: 0.65, green: 0.67, blue: 0.72), Color(red: 0.52, green: 0.54, blue: 0.58)],   // theme: ok, Apple's contact-avatar grey
-                                   startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [Color("AccentColor").opacity(0.84), Color("AccentColor")],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
                     if let text = AvatarImage.initials(name) {
-                        Text(text).font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(.white)
+                        Text(text).font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Color(.systemBackground))
                     } else {
-                        Image(systemName: "person.fill").font(.system(size: size * 0.5)).foregroundStyle(.white)
+                        Image(systemName: "person.fill").font(.system(size: size * 0.5)).foregroundStyle(Color(.systemBackground))
                     }
                 }
             }
@@ -337,6 +397,11 @@ func shortTime(_ ms: Int64) -> String {
 }
 
 extension View {
+    /// Adds link state to each tab root without pinning it above pushed screens.
+    func linkStatus() -> some View {
+        modifier(LinkStatusModifier())
+    }
+
     /// A "Done" button above number / phone pads, which have no return key to close them.
     func keyboardDoneButton() -> some View {
         toolbar {

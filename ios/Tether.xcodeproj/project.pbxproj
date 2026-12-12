@@ -334,6 +334,7 @@
 			isa = PBXGroup;
 			children = (
 				45231B116440607D24380490 /* CallScreenUITests.swift */,
+				5C7E0A0000000000000000F1 /* ScreenTourUITests.swift */,
 				CEBA0FBA6D4445BCBD2ED138 /* ContactsUITests.swift */,
 				197632D201C96D6C84D157DB /* EntryUITests.swift */,
 				92EB77C16B06AE36054EAA90 /* LinkUITests.swift */,
@@ -555,6 +556,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D149521248EA972BE16E9637 /* CallScreenUITests.swift in Sources */,
+				5C7E0A0000000000000000B1 /* ScreenTourUITests.swift in Sources */,
 				B4879FC9C5BC506A1E4F9C42 /* ContactsUITests.swift in Sources */,
 				1CB951B1E0EBEE939D4EEA3A /* EntryUITests.swift in Sources */,
 				B011000631392AE64D523A9D /* LinkUITests.swift in Sources */,
@@ -637,6 +639,7 @@
 /* Begin XCBuildConfiguration section */
 		158B7230060205C7337A6242 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 8C59C237747EA4A637D46326 /* Tether.xcconfig */;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				GENERATE_INFOPLIST_FILE = YES;
@@ -694,6 +697,7 @@
 		};
 		A4E4DABBE84A839124A51ABB /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 8C59C237747EA4A637D46326 /* Tether.xcconfig */;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				GENERATE_INFOPLIST_FILE = YES;

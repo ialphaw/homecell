@@ -51,13 +51,14 @@ struct ContactsView: View {
                     EmptyStateView("No contacts", systemImage: "person.crop.circle")
                 }
             }
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search contacts"))
+            .searchable(text: $search, prompt: Text("Search contacts"))
             .scrollDismissesKeyboard(.immediately)
             .refreshable {
                 if model.contactsSource == .iphone { model.reloadPhoneContacts() }
                 else { model.requestSync() }
             }
             .navigationTitle("Contacts")
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
@@ -86,6 +87,7 @@ struct ContactsView: View {
             #if DEBUG
             .onAppear { if ProcessInfo.processInfo.arguments.contains("-TetherDemoImport") { importing = true } }   // screenshots
             #endif
+            .linkStatus()
         }
     }
 
@@ -100,6 +102,7 @@ struct ContactsView: View {
 /// A favourite: tap to call (its first number, on the SIM Link › SIM for calls picks), ⓘ for the contact.
 struct FavouriteRow: View {
     @Environment(\.appModel) private var model
+    @State private var showingDetail = false
     let contact: Contact
 
     var body: some View { WithPerceptionTracking { bodyContent } }
@@ -120,10 +123,11 @@ struct FavouriteRow: View {
             .onTapGesture {
                 if let p = contact.phones.first { model.call(p.n, rememberedFor: p.n) }
             }
-            NavigationLink { ContactDetailView(contact: contact) } label: { Image(systemName: "info.circle") }
+            Button { showingDetail = true } label: { Image(systemName: "info.circle") }
                 .buttonStyle(.borderless).fixedSize()
                 .accessibilityIdentifier("favourite.info.\(contact.id)")
         }
+        .navigationDestination(isPresented: $showingDetail) { ContactDetailView(contact: contact) }
         .swipeActions {
             Button { model.setStarred(contact.id, false) } label: { Label("Remove", systemImage: "star.slash") }.tint(.orange)
         }
@@ -196,6 +200,7 @@ struct ContactDetailView: View {
                 }
             }
         }
+        .toolbar(.hidden, for: .tabBar)
         .accessibilityIdentifier("contact.detail")
         .confirmationDialog(contact.name, isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("Block Contact", role: .destructive) { for p in contact.phones { model.setBlocked(p.n, true) } }
@@ -204,15 +209,13 @@ struct ContactDetailView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
                 Button { model.setStarred(contact.id, !contact.starred) } label: {
                     Image(systemName: contact.starred ? "star.fill" : "star").foregroundStyle(contact.starred ? .yellow : .accentColor)
                 }
                 .accessibilityLabel(Text(contact.starred ? "Remove from Favourites" : "Add to Favourites"))
                 .disabled(model.contactsSource == .android && !model.linkState.isConnected)
                 .accessibilityIdentifier("contact.star")
-            }
-            ToolbarItem(placement: .navigationBarTrailing) {
                 Button("Edit") {
                     if model.contactsSource == .iphone {
                         guard let identifier = model.phoneContactIdentifier(for: contact.id) else { return }

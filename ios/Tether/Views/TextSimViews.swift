@@ -25,7 +25,11 @@ struct TextSimSection: View {
             } header: {
                 Text("Messages")
             } footer: {
-                Text("A new message starts on this SIM. A conversation starts on the SIM its other side last wrote to, so a reply goes out on the SIM the text came in on, or on the SIM you chose in that conversation. Phone's default: the Android phone's default for texts.")
+                LinkInformationFooter(
+                    summary: String(localized: "Choose which SIM sends texts."),
+                    title: String(localized: "Messages"),
+                    explanations: [String(localized: "A new message starts on this SIM. A conversation starts on the SIM its other side last wrote to, so a reply goes out on the SIM the text came in on, or on the SIM you chose in that conversation. Phone's default: the Android phone's default for texts.")]
+                )
             }
         }
     }

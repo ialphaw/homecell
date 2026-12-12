@@ -390,3 +390,21 @@
 /* Link › Messages › SIM for texts */
 "SIM for texts" = "Mesajlar için SIM";
 "A new message starts on this SIM. A conversation starts on the SIM its other side last wrote to, so a reply goes out on the SIM the text came in on, or on the SIM you chose in that conversation. Phone's default: the Android phone's default for texts." = "Yeni mesaj bu SIM ile başlar. Bir sohbet, karşı tarafın en son yazdığı SIM ile başlar; yani yanıt, mesajın geldiği SIM'den ya da o sohbette sizin seçtiğiniz SIM'den gider. Telefonun varsayılanı: Android telefonun mesajlar için varsayılan SIM'i.";
+"Advanced" = "Gelişmiş";
+"More information" = "Daha fazla bilgi";
+"Keep Tether open in the background to stay connected." = "Bağlı kalmak için Tether'ı arka planda açık tutun.";
+"Share Android internet with this iPhone." = "Android internetini bu iPhone ile paylaşın.";
+"Use the Android phone's VPN on this iPhone." = "Android telefonun VPN'ini bu iPhone'da kullanın.";
+"Carrier codes may cost money; Find phone rings the Android phone." = "Operatör kodları ücretli olabilir; Telefonu bul, Android telefonu çaldırır.";
+"Choose how calls and contacts work outside this app." = "Bu uygulama dışında arama ve kişilerin nasıl çalışacağını seçin.";
+"Refresh the app before it expires." = "Süresi dolmadan uygulamayı yenileyin.";
+"Call audio depends on the Android phone's setup." = "Arama sesi Android telefonun kurulumuna bağlıdır.";
+"Keep Tether open to stay connected." = "Bağlı kalmak için Tether'ı arka planda açık tutun.";
+"Join the Android hotspot for internet." = "İnterneti kullanmak için Android erişim noktasına bağlanın.";
+"Shared by devices; stored on Android." = "Android telefonda saklanır ve cihazlarınız arasında paylaşılır.";
+"Use Android VPN on this iPhone." = "Bu iPhone'da Android VPN'ini kullanın.";
+"Manage calls and contacts here." = "Arama ve kişileri buradan yönetin.";
+"Carrier codes may cost money." = "Operatör kodları ücretli olabilir.";
+"Call audio depends on Android setup." = "Arama sesi Android kurulumuna bağlıdır.";
+"Choose which SIM places calls." = "Aramalar için kullanılacak SIM'i seçin.";
+"Choose which SIM sends texts." = "Mesaj gönderecek SIM'i seçin.";

@@ -79,6 +79,8 @@ final class ContactsUITests: TetherUITestCase {
     func testSearchContacts() {
         launch()
         openTab("Contacts")
+        wait(element("contacts.list"))
+        element("contacts.list").swipeDown()
         let field = wait(app.searchFields.firstMatch)
         tap(field)
         field.typeText("Dan")

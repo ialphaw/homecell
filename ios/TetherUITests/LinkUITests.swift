@@ -15,9 +15,10 @@ final class LinkUITests: TetherUITestCase {
             XCTAssertTrue(toggle.isEnabled, "\(s) is off while linked")
         }
         scrollTo(app.switches["Share VPN"])
-        XCTAssertTrue(scrollTo(element("link.audioHelper")).label.contains("Audio helper"))
         scrollTo(app.switches["Show calls in the Phone app"])
         scrollTo(element("link.blocked"))
+        tap(scrollTo(element("link.advanced")))
+        XCTAssertTrue(scrollTo(element("link.audioHelper")).label.contains("Audio helper"))
         scrollTo(element("link.log"))
         scrollTo(element("link.report"))
         scrollTo(element("link.pairAgain"))
@@ -74,6 +75,7 @@ final class LinkUITests: TetherUITestCase {
     func testCallAudioSection() {
         launch()
         openTab("Link")
+        tap(scrollTo(element("link.advanced")))
         XCTAssertTrue(scrollTo(element("link.audioHelper")).label.contains("Audio helper"))
         scrollTo(element("link.phoneMic"))
         XCTAssertTrue(scrollTo(button("Run call-audio self-test")).isEnabled)
@@ -135,6 +137,7 @@ final class LinkUITests: TetherUITestCase {
         // -TetherDemoReport opens the report after a moment; go back to the tab's list first.
         wait(element("report.text"))
         goBack()
+        tap(scrollTo(element("link.advanced")))
         tap(scrollTo(element("link.log")))
         wait(app.navigationBars["Link log"])
         wait(element("linklog.text"))
@@ -153,6 +156,7 @@ final class LinkUITests: TetherUITestCase {
     func testProblemReportFromTheLinkTab() {
         launch()
         openTab("Link")
+        tap(scrollTo(element("link.advanced")))
         tap(scrollTo(element("link.report")))
         wait(element("report.text"), "Send a problem report did not open the report")
     }
@@ -160,6 +164,7 @@ final class LinkUITests: TetherUITestCase {
     func testUnpairAsksFirst() {
         launch()
         openTab("Link")
+        tap(scrollTo(element("link.advanced")))
         tap(scrollTo(element("link.unpair")))
         wait(text("Forget the Android phone and delete synced data from this iPhone?"))
         dismissDialog(app.buttons.matching(NSPredicate(format: "label == 'Unpair' AND identifier != 'link.unpair'")).firstMatch)
@@ -169,6 +174,7 @@ final class LinkUITests: TetherUITestCase {
     func testPairAgainOpensTheScanner() {
         launch()
         openTab("Link")
+        tap(scrollTo(element("link.advanced")))
         tap(scrollTo(element("link.pairAgain")))
         wait(app.navigationBars["Scan Pairing Code"], "Pair again did not open the scanner")
         tap(element("pairing.cancel"))

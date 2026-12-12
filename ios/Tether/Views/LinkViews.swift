@@ -7,7 +7,6 @@ import UniformTypeIdentifiers
 struct LinkView: View {
     @Environment(\.appModel) private var model
     @State private var scanning = false
-    @State private var confirmUnpair = false
     @State private var reporting = false
     #if DEBUG
     @State private var demoActionRan = false
@@ -18,290 +17,202 @@ struct LinkView: View {
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
             ScrollViewReader { scroller in
-            List {
-                if !model.isPaired {
-                    SetupGuideSection(
-                        status: stateLine,
-                        linkState: model.linkState
-                    ) { scanning = true }
-                } else {
-                    Section {
-                        HStack(spacing: 14) {
-                            Image(systemName: model.linkState.isConnected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
-                                .font(.system(size: 34))
-                                .foregroundStyle(model.linkState.isConnected ? .teal : .secondary)
-                                .frame(width: 48)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(model.peerName).font(.headline)
-                                Text(stateLine).font(.subheadline).foregroundStyle(.secondary)
-                                if model.linkState == .searching {
-                                    Text("Open Tether on the Android phone and check that Bluetooth is enabled on both devices.")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .padding(.vertical, 6)
-                        .accessibilityIdentifier("link.peer")
-                    }
-
-                    Section {
-                        NavigationLink {
-                            FirstCallView()
-                        } label: {
-                            Label("Test your first call", systemImage: "phone")
-                        }
-                        .accessibilityIdentifier("link.firstCall")
-                    }
-
-                    Section {
-                        Label {
-                            Text("Tether keeps the link in the background and when the screen is locked. Swiping Tether away in the app switcher stops it until you open it again: iOS does not relaunch a force-quit app for Bluetooth.")
-                                .font(.footnote)
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-                        }
-                    }
-                }
-
-                if model.identity.relay != nil {
-                    RelaySettingsSection().id("relay")
-                }
-
-                SigningSection()
-
-                if let s = model.status {
-                    Section("Phone") {
-                        LabeledContent("Battery", value: "\(s.battery)%" + (s.charging ? " ⚡︎" : ""))
-                        ForEach(s.sims) { sim in
-                            LabeledContent {
-                                HStack(spacing: 6) { SimStatus(sim: sim, showName: false); Text(sim.carrier) }
-                            } label: {
-                                Text("SIM \(sim.slot + 1) · \(sim.name)")
-                            }
-                        }
-                        LabeledContent("Default phone app", value: s.dialer ? String(localized: "Tether") : String(localized: "Not set"))
-                        LabeledContent("Wireless debugging", value: s.adbWifi ? String(localized: "On") : String(localized: "Off"))
-                    }
-                    CallSimSection(sims: s.sims)
-                    TextSimSection(sims: s.sims)
-                    Section {
-                        NetToggle(title: "Mobile data", icon: "antenna.radiowaves.left.and.right", what: "data", value: model.net?.data)
-                        if s.sims.count > 1, let current = model.net?.dataSub {
-                            Picker(selection: Binding(get: { current }, set: { model.setDataSim($0) })) {
-                                ForEach(s.sims) { sim in
-                                    Text("SIM \(sim.slot + 1) · \(sim.name)").tag(sim.sub)
-                                }
-                            } label: {
-                                Label {
-                                    HStack(spacing: 8) {
-                                        Text("Data SIM")
-                                        if model.netPending == "dataSub" { ProgressView().controlSize(.small) }
+                List {
+                    if !model.isPaired {
+                        SetupGuideSection(
+                            status: stateLine,
+                            linkState: model.linkState
+                        ) { scanning = true }
+                    } else {
+                        Section {
+                            HStack(spacing: 14) {
+                                Image(systemName: model.linkState.isConnected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+                                    .font(.system(size: 34))
+                                    .foregroundStyle(model.linkState.isConnected ? .teal : .secondary)
+                                    .frame(width: 48)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(model.peerName).font(.headline)
+                                    Text(stateLine).font(.subheadline).foregroundStyle(.secondary)
+                                    if model.linkState == .searching {
+                                        Text("Open Tether on the Android phone and check that Bluetooth is enabled on both devices.")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
                                     }
-                                } icon: {
-                                    Image(systemName: "simcard.2")
+                                }
+                                Spacer(minLength: 4)
+                            }
+                            .padding(16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                            .listRowBackground(Color.clear)
+                            .accessibilityIdentifier("link.peer")
+                        } footer: {
+                            LinkInformationFooter(
+                                summary: String(localized: "Keep Tether open to stay connected."),
+                                title: String(localized: "Link"),
+                                explanations: [String(localized: "Tether keeps the link in the background and when the screen is locked. Swiping Tether away in the app switcher stops it until you open it again: iOS does not relaunch a force-quit app for Bluetooth.")]
+                            )
+                        }
+
+                        Section {
+                            NavigationLink {
+                                FirstCallView()
+                            } label: {
+                                Label("Test your first call", systemImage: "phone")
+                            }
+                            .accessibilityIdentifier("link.firstCall")
+                        }
+                    }
+
+                    SigningSection()
+
+                    if let s = model.status {
+                        Section("Phone") {
+                            LabeledContent("Battery", value: "\(s.battery)%" + (s.charging ? " ⚡︎" : ""))
+                            ForEach(s.sims) { sim in
+                                LabeledContent {
+                                    HStack(spacing: 6) { SimStatus(sim: sim, showName: false); Text(sim.carrier) }
+                                } label: {
+                                    Text("SIM \(sim.slot + 1) · \(sim.name)")
                                 }
                             }
-                            .disabled(model.netPending != nil || !model.linkState.isConnected)
-                            .accessibilityIdentifier("link.dataSim")
+                            LabeledContent("Default phone app", value: s.dialer ? String(localized: "Tether") : String(localized: "Not set"))
+                            LabeledContent("Wireless debugging", value: s.adbWifi ? String(localized: "On") : String(localized: "Off"))
                         }
-                        // Only what this Android phone can do (older Android builds of Tether do not say: shown).
-                        if model.net?.can?.hotspot != false {
-                            NetToggle(title: "Wi-Fi hotspot", icon: "personalhotspot", what: "hotspot", value: model.net?.hotspot)
-                        }
-                        if model.net?.can?.bt != false {
-                            NetToggle(title: "Bluetooth tethering", icon: "dot.radiowaves.left.and.right", what: "bt", value: model.net?.bt)
-                        }
-                        NetToggle(title: "Airplane mode", icon: "airplane", what: "airplane", value: model.net?.airplane)
-                        ForEach(s.sims) { sim in
-                            if let mode = model.net?.mode(slot: sim.slot) {
-                                Picker(selection: Binding(get: { mode }, set: { model.setNetworkMode(slot: sim.slot, $0) })) {
-                                    ForEach(["5G", "4G", "3G", "2G"], id: \.self) { Text($0).tag($0) }
+                        CallSimSection(sims: s.sims)
+                        TextSimSection(sims: s.sims)
+                        Section {
+                            NetToggle(title: "Mobile data", icon: "antenna.radiowaves.left.and.right", what: "data", value: model.net?.data)
+                            if s.sims.count > 1, let current = model.net?.dataSub {
+                                Picker(selection: Binding(get: { current }, set: { model.setDataSim($0) })) {
+                                    ForEach(s.sims) { sim in
+                                        Text("SIM \(sim.slot + 1) · \(sim.name)").tag(sim.sub)
+                                    }
                                 } label: {
                                     Label {
                                         HStack(spacing: 8) {
-                                            Text("Network · \(sim.name)")
-                                            if model.netPending == "rat\(sim.slot)" { ProgressView().controlSize(.small) }
+                                            Text("Data SIM")
+                                            if model.netPending == "dataSub" { ProgressView().controlSize(.small) }
                                         }
-                                    } icon: { Image(systemName: "cellularbars") }
-                                }
-                                .disabled(model.netPending != nil || !model.linkState.isConnected)
-                                .accessibilityIdentifier("link.network.\(sim.slot)")
-                            }
-                        }
-                        if let e = model.net?.err {
-                            Text(e).font(.footnote).foregroundStyle(.red)
-                        }
-                    } header: {
-                        Text("Internet")
-                    } footer: {
-                        Text("Turn on the hotspot and join it in Settings › Wi-Fi to use the Android phone's internet here. Bluetooth tethering is slower: after switching it on, tap the Android phone in Settings › Bluetooth. Airplane mode keeps Bluetooth on so this link stays up; if the link is not back within 90 seconds it switches itself off. The hotspot and Bluetooth tethering come back on after it.")
-                    }
-                    VPNSection().id("vpn")
-                    if let t = s.tools, t.ussd == true || t.find == true || t.ringer == true {
-                        PhoneToolsSection(status: s, tools: t).id("phonetools")
-                    }
-                    Section {
-                        LabeledContent("Audio helper", value: s.helper.state == "running" ? String(localized: "Running") : String(localized: "Stopped"))
-                            .accessibilityIdentifier("link.audioHelper")
-                        if s.helper.audioUnavailable {
-                            Text("Call audio is not available on this Android phone: it needs Android 11 or later. Calls are still answered, placed and ended here, but you hear and speak on the Android phone.")
-                                .font(.footnote).foregroundStyle(.orange)
-                        } else if s.helper.audioBlocked {
-                            Text("This Android phone's software gives Tether no call audio (the call sounds like silence to it). Calls are still answered, placed and ended here, but you hear and speak on the Android phone. A system update, or a self-test during a call that hears the call, turns call audio back on. If calls on the phone itself have no sound either, restart the phone once.")
-                                .font(.footnote).foregroundStyle(.orange)
-                        }
-                        if s.helper.stoppedWithoutWifi {
-                            Text("No call audio right now: the Android phone is not on Wi-Fi, so it cannot start its audio helper (Wireless debugging needs Wi-Fi). Connect it to Wi-Fi, or set up TCP debugging on it (Setup).")
-                                .font(.footnote).foregroundStyle(.orange)
-                        } else if s.helper.stopsWithoutWifi {
-                            Text("Call audio stops if the Android phone leaves Wi-Fi. To keep it, turn on USB debugging there: Tether › Call audio › Turn on USB debugging.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if s.helper.stopsOnUsbUnplug {
-                            Text("Unplugging the USB cable stops call audio: the Android phone restarts USB debugging and, without Wi-Fi, the audio helper does not come back. After unplugging, turn on Wi-Fi there for a few seconds.")
-                                .font(.footnote).foregroundStyle(.orange)
-                        }
-                        if let m = s.helper.method { LabeledContent("Inject method", value: m) }
-                        if let m = s.helper.capture { LabeledContent("Capture method", value: m) }
-                        if let q = s.helper.silent {
-                            LabeledContent("Android phone silent", value: q == "full" ? String(localized: "Yes") :
-                                q == "earpiece" ? String(localized: "Earpiece only") : String(localized: "No"))
-                        }
-                        if let mic = s.helper.mic {
-                            Picker("Android phone's microphone", selection: Binding(get: { CallAudioRows.micChoice(mic) }, set: { model.setPhoneMic($0) })) {
-                                Text("Off during calls").tag("auto")
-                                Text("Muted").tag("mute")
-                                Text("On").tag("open")
-                            }
-                            .disabled(!model.linkState.isConnected)
-                            .accessibilityIdentifier("link.phoneMic")
-                            if let p = s.helper.micPath {
-                                LabeledContent("In this call", value: CallAudioRows.micPathText(p))
-                            }
-                        } else if CallAudioRows.showsMicToggle(s), let on = s.helper.micMute {
-                            Toggle("Mute the Android phone's microphone", isOn: Binding(get: { on }, set: { model.setPhoneMicMute($0) }))
-                                .tint(.green).disabled(!model.linkState.isConnected)
-                        }
-                        let micWarning = CallAudioRows.micWarning(denied: CallAudioRows.microphoneDenied(), last: model.micWarning)
-                        if let u = s.helper.uplink {
-                            LabeledContent("Your voice in the call", value: CallAudioRows.voiceText(u, mic: micWarning))
-                        }
-                        if let w = micWarning {
-                            Text(Microphone.text(w)).font(.footnote).foregroundStyle(.red)
-                            if w == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
-                                Link("Open Settings", destination: url).font(.footnote)
-                            }
-                        }
-                        if let a = model.lastAudioStats {
-                            LabeledContent("Last call") {
-                                Text(String(format: "buffer %.0f ms · jitter %.1f ms · gaps %d", a.delayMs, a.jitterMs, a.underruns))
-                                    .font(.caption.monospacedDigit())
-                            }
-                        }
-                        Button("Run call-audio self-test") { model.runSelftest() }
-                            .disabled(!model.linkState.isConnected)
-                        if let st = model.selftest {
-                            ForEach(st.methods, id: \.self) { m in
-                                HStack(alignment: .top) {
-                                    Image(systemName: m.ok ? "checkmark.circle.fill" : "xmark.circle").foregroundStyle(m.ok ? .green : .secondary)
-                                    VStack(alignment: .leading) {
-                                        Text(m.name).font(.subheadline)
-                                        if let n = m.note { Text(n).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                                    } icon: {
+                                        Image(systemName: "simcard.2")
                                     }
                                 }
+                                .disabled(model.netPending != nil || !model.linkState.isConnected)
+                                .accessibilityIdentifier("link.dataSim")
+                            }
+                            if model.net?.can?.hotspot != false {
+                                NetToggle(title: "Wi-Fi hotspot", icon: "personalhotspot", what: "hotspot", value: model.net?.hotspot)
+                            }
+                            if model.net?.can?.bt != false {
+                                NetToggle(title: "Bluetooth tethering", icon: "dot.radiowaves.left.and.right", what: "bt", value: model.net?.bt)
+                            }
+                            NetToggle(title: "Airplane mode", icon: "airplane", what: "airplane", value: model.net?.airplane)
+                            ForEach(s.sims) { sim in
+                                if let mode = model.net?.mode(slot: sim.slot) {
+                                    Picker(selection: Binding(get: { mode }, set: { model.setNetworkMode(slot: sim.slot, $0) })) {
+                                        ForEach(["5G", "4G", "3G", "2G"], id: \.self) { Text($0).tag($0) }
+                                    } label: {
+                                        Label {
+                                            HStack(spacing: 8) {
+                                                Text("Network · \(sim.name)")
+                                                if model.netPending == "rat\(sim.slot)" { ProgressView().controlSize(.small) }
+                                            }
+                                        } icon: { Image(systemName: "cellularbars") }
+                                    }
+                                    .disabled(model.netPending != nil || !model.linkState.isConnected)
+                                    .accessibilityIdentifier("link.network.\(sim.slot)")
+                                }
+                            }
+                            if let e = model.net?.err {
+                                Text(e).font(.footnote).foregroundStyle(.red)
+                            }
+                        } header: {
+                            Text("Internet")
+                        } footer: {
+                            LinkInformationFooter(
+                                summary: String(localized: "Join the Android hotspot for internet."),
+                                title: String(localized: "Internet"),
+                                explanations: [String(localized: "Turn on the hotspot and join it in Settings › Wi-Fi to use the Android phone's internet here. Bluetooth tethering is slower: after switching it on, tap the Android phone in Settings › Bluetooth. Airplane mode keeps Bluetooth on so this link stays up; if the link is not back within 90 seconds it switches itself off. The hotspot and Bluetooth tethering come back on after it.")]
+                            )
+                        }
+                        VPNSection().id("vpn")
+                        if let t = s.tools, t.ussd == true || t.find == true || t.ringer == true {
+                            PhoneToolsSection(status: s, tools: t).id("phonetools")
+                        }
+                    }
+
+                    PhoneLinksSection()
+
+                    Section {
+                        NavigationLink {
+                            BlockedListView()
+                        } label: {
+                            LabeledContent {
+                                Text("\(model.blockLists.blocked.count)")
+                            } label: {
+                                Label("Blocked Contacts", systemImage: "hand.raised")
                             }
                         }
-                    } header: {
-                        Text("Call audio")
+                        .accessibilityIdentifier("link.blocked")
                     } footer: {
-                        if let mic = s.helper.mic {
-                            Text(CallAudioRows.micFooter(mic))
-                        } else if CallAudioRows.showsMicToggle(s) {
-                            Text("Off is safest: on some Android phones muting their microphone also mutes your voice for the other side. When it is on, Tether checks during each call and turns the mute off if your voice does not get through.")
-                        }
+                        LinkInformationFooter(
+                            summary: String(localized: "Shared by devices; stored on Android."),
+                            title: String(localized: "Blocked Contacts"),
+                            explanations: [String(localized: "Kept on the Android phone and shared by all your devices.")]
+                        )
                     }
-                }
 
-                PhoneLinksSection()
-
-                Section {
-                    NavigationLink {
-                        BlockedListView()
-                    } label: {
-                        LabeledContent {
-                            Text("\(model.blockLists.blocked.count)")
-                        } label: {
-                            Label("Blocked Contacts", systemImage: "hand.raised")
-                        }
-                    }
-                    .accessibilityIdentifier("link.blocked")
-                } footer: {
-                    Text("Kept on the Android phone and shared by all your devices.")
-                }
-
-                Section {
-                    if let last = model.lastSync {
-                        LabeledContent("Last sync", value: last.formatted(date: .omitted, time: .shortened))
-                    }
-                    Button("Sync everything again") { model.requestSync(full: true) }.disabled(!model.linkState.isConnected)
-                    NavigationLink("Link log") { LinkLogView() }
-                        .accessibilityIdentifier("link.log")
-                    NavigationLink("Send a problem report") { ProblemReportView() }
-                        .accessibilityIdentifier("link.report")
                     if model.isPaired {
-                        Button("Pair again") { scanning = true }
-                            .accessibilityIdentifier("link.pairAgain")
-                        Button("Unpair", role: .destructive) { confirmUnpair = true }
-                            .accessibilityIdentifier("link.unpair")
+                        Section {
+                            NavigationLink {
+                                AdvancedLinkView(pairAgain: { scanning = true })
+                            } label: {
+                                Label("Advanced", systemImage: "gearshape.2")
+                            }
+                            .accessibilityIdentifier("link.advanced")
+                        }
                     }
                 }
+                .listStyle(.insetGrouped)
+                .accessibilityIdentifier("link.list")
                 #if DEBUG
-                DeveloperSection()
+                .onAppear {
+                    guard !demoActionRan else { return }
+                    demoActionRan = true
+                    if ProcessInfo.processInfo.arguments.contains("-TetherDemoPair") || ProcessInfo.processInfo.arguments.contains("-TetherDemoPairManual") {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { scanning = true }
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("-TetherDemoReport") {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { reporting = true }
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("-TetherDemoPhoneTools") {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { scroller.scrollTo("phonetools", anchor: .top) }
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("-TetherDemoCallSim") {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { scroller.scrollTo("callsim", anchor: .top) }
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("-TetherDemoTextSim") {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { scroller.scrollTo("textsim", anchor: .top) }
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("-TetherDemoVPN") {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { scroller.scrollTo("vpn", anchor: .top) }
+                    }
+                }
                 #endif
             }
-            .accessibilityIdentifier("link.list")
-            #if DEBUG
-            // -TetherDemoVPN: start scrolled to the VPN section (screenshots).
-            .onAppear {
-                guard !demoActionRan else { return }
-                demoActionRan = true
-                if ProcessInfo.processInfo.arguments.contains("-TetherDemoPair") || ProcessInfo.processInfo.arguments.contains("-TetherDemoPairManual") {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { scanning = true }
-                }
-                if ProcessInfo.processInfo.arguments.contains("-TetherDemoReport") {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { reporting = true }
-                }
-                if ProcessInfo.processInfo.arguments.contains("-TetherDemoPhoneTools") {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { scroller.scrollTo("phonetools", anchor: .top) }
-                }
-                if ProcessInfo.processInfo.arguments.contains("-TetherDemoCallSim") {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { scroller.scrollTo("callsim", anchor: .top) }
-                }
-                if ProcessInfo.processInfo.arguments.contains("-TetherDemoTextSim") {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { scroller.scrollTo("textsim", anchor: .top) }
-                }
-                if ProcessInfo.processInfo.arguments.contains("-TetherDemoVPN") {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { scroller.scrollTo("vpn", anchor: .top) }
-                }
-            }
-            #endif
-            }
+            .modifier(LinkStatusWhenPaired(isPaired: model.isPaired))
             .navigationTitle("Link")
             .navigationDestination(isPresented: $reporting) { ProblemReportView() }
             .onAppear { model.refreshNet() }
             .onChangeCompat(of: model.linkState.isConnected) { up in if up { model.refreshNet() } }
-            // Full screen: nothing of the Link tab shows around or behind the camera.
             .fullScreenCover(isPresented: $scanning) {
                 PairingView { code in
                     scanning = false
                     if let code { model.pair(code) }
                 }
                 .environment(\.appModel, AppModel.shared)
-            }
-            .confirmationDialog("Forget the Android phone and delete synced data from this iPhone?", isPresented: $confirmUnpair,
-                                titleVisibility: .visible) {
-                Button("Unpair", role: .destructive) { model.unpair() }
             }
         }
     }
@@ -319,6 +230,215 @@ struct LinkView: View {
 
     private static func transportName(_ t: String) -> String {
         t == "relay" ? String(localized: "Relay") : t == "l2cap" ? "L2CAP" : "GATT"
+    }
+}
+
+private struct LinkStatusWhenPaired: ViewModifier {
+    let isPaired: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isPaired {
+            content.linkStatus()
+        } else {
+            content
+        }
+    }
+}
+
+private struct LinkInformationLink: View {
+    let title: String
+    let explanations: [String]
+
+    var body: some View {
+        NavigationLink {
+            LinkInformationView(title: title, explanations: explanations)
+        } label: {
+            Image(systemName: "info.circle")
+                .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("More information"))
+    }
+}
+
+struct LinkInformationFooter: View {
+    let summary: String
+    let title: String
+    let explanations: [String]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(summary)
+            Spacer(minLength: 8)
+            LinkInformationLink(title: title, explanations: explanations)
+        }
+        .font(.footnote)
+    }
+}
+
+private struct LinkInformationView: View {
+    let title: String
+    let explanations: [String]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(Array(explanations.enumerated()), id: \.offset) { item in
+                    Text(item.element)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .font(.body)
+            .foregroundStyle(.primary)
+            .padding()
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct AdvancedLinkView: View {
+    @Environment(\.appModel) private var model
+    @State private var confirmUnpair = false
+    let pairAgain: () -> Void
+
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    @ViewBuilder private var bodyContent: some View {
+        List {
+            if model.identity.relay != nil {
+                RelaySettingsSection().id("relay")
+            }
+            if let s = model.status {
+                CallAudioAdvancedSection(status: s)
+            }
+            Section {
+                if let last = model.lastSync {
+                    LabeledContent("Last sync", value: last.formatted(date: .omitted, time: .shortened))
+                }
+                Button("Sync everything again") { model.requestSync(full: true) }.disabled(!model.linkState.isConnected)
+                NavigationLink("Link log") { LinkLogView() }
+                    .accessibilityIdentifier("link.log")
+                NavigationLink("Send a problem report") { ProblemReportView() }
+                    .accessibilityIdentifier("link.report")
+                Button("Pair again", action: pairAgain)
+                    .accessibilityIdentifier("link.pairAgain")
+                Button("Unpair", role: .destructive) { confirmUnpair = true }
+                    .accessibilityIdentifier("link.unpair")
+            }
+            #if DEBUG
+            DeveloperSection()
+            #endif
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Advanced")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Forget the Android phone and delete synced data from this iPhone?", isPresented: $confirmUnpair,
+                            titleVisibility: .visible) {
+            Button("Unpair", role: .destructive) { model.unpair() }
+        }
+    }
+}
+
+private struct CallAudioAdvancedSection: View {
+    @Environment(\.appModel) private var model
+    let status: StatusBody
+
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    @ViewBuilder private var bodyContent: some View {
+        let micWarning = CallAudioRows.micWarning(denied: CallAudioRows.microphoneDenied(), last: model.micWarning)
+        let explanations = explanationLines(micWarning)
+        Section {
+            LabeledContent("Audio helper", value: status.helper.state == "running" ? String(localized: "Running") : String(localized: "Stopped"))
+                .accessibilityIdentifier("link.audioHelper")
+            if let m = status.helper.method { LabeledContent("Inject method", value: m) }
+            if let m = status.helper.capture { LabeledContent("Capture method", value: m) }
+            if let q = status.helper.silent {
+                LabeledContent("Android phone silent", value: q == "full" ? String(localized: "Yes") :
+                    q == "earpiece" ? String(localized: "Earpiece only") : String(localized: "No"))
+            }
+            if let mic = status.helper.mic {
+                Picker("Android phone's microphone", selection: Binding(get: { CallAudioRows.micChoice(mic) }, set: { model.setPhoneMic($0) })) {
+                    Text("Off during calls").tag("auto")
+                    Text("Muted").tag("mute")
+                    Text("On").tag("open")
+                }
+                .disabled(!model.linkState.isConnected)
+                .accessibilityIdentifier("link.phoneMic")
+                if let p = status.helper.micPath {
+                    LabeledContent("In this call", value: CallAudioRows.micPathText(p))
+                }
+            } else if CallAudioRows.showsMicToggle(status), let on = status.helper.micMute {
+                Toggle("Mute the Android phone's microphone", isOn: Binding(get: { on }, set: { model.setPhoneMicMute($0) }))
+                    .tint(.green).disabled(!model.linkState.isConnected)
+            }
+            if let u = status.helper.uplink {
+                LabeledContent("Your voice in the call", value: CallAudioRows.voiceText(u, mic: micWarning))
+            }
+            if let warning = micWarning {
+                Text(Microphone.text(warning)).font(.footnote).foregroundStyle(.red)
+                if warning == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                    Link("Open Settings", destination: url).font(.footnote)
+                }
+            }
+            if let a = model.lastAudioStats {
+                LabeledContent("Last call") {
+                    Text(String(format: "buffer %.0f ms · jitter %.1f ms · gaps %d", a.delayMs, a.jitterMs, a.underruns))
+                        .font(.caption.monospacedDigit())
+                }
+            }
+            Button("Run call-audio self-test") { model.runSelftest() }
+                .disabled(!model.linkState.isConnected)
+            if let st = model.selftest {
+                ForEach(st.methods, id: \.self) { m in
+                    HStack(alignment: .top) {
+                        Image(systemName: m.ok ? "checkmark.circle.fill" : "xmark.circle").foregroundStyle(m.ok ? .green : .secondary)
+                        VStack(alignment: .leading) {
+                            Text(m.name).font(.subheadline)
+                            if let n = m.note { Text(n).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Call audio")
+        } footer: {
+            if !explanations.isEmpty {
+                LinkInformationFooter(
+                    summary: String(localized: "Call audio depends on Android setup."),
+                    title: String(localized: "Call audio"),
+                    explanations: explanations
+                )
+            }
+        }
+    }
+
+    private func explanationLines(_ micWarning: MicWarning?) -> [String] {
+        var explanations: [String] = []
+        if status.helper.audioUnavailable {
+            explanations.append(String(localized: "Call audio is not available on this Android phone: it needs Android 11 or later. Calls are still answered, placed and ended here, but you hear and speak on the Android phone."))
+        } else if status.helper.audioBlocked {
+            explanations.append(String(localized: "This Android phone's software gives Tether no call audio (the call sounds like silence to it). Calls are still answered, placed and ended here, but you hear and speak on the Android phone. A system update, or a self-test during a call that hears the call, turns call audio back on. If calls on the phone itself have no sound either, restart the phone once."))
+        }
+        if status.helper.stoppedWithoutWifi {
+            explanations.append(String(localized: "No call audio right now: the Android phone is not on Wi-Fi, so it cannot start its audio helper (Wireless debugging needs Wi-Fi). Connect it to Wi-Fi, or set up TCP debugging on it (Setup)."))
+        } else if status.helper.stopsWithoutWifi {
+            explanations.append(String(localized: "Call audio stops if the Android phone leaves Wi-Fi. To keep it, turn on USB debugging there: Tether › Call audio › Turn on USB debugging."))
+        }
+        if status.helper.stopsOnUsbUnplug {
+            explanations.append(String(localized: "Unplugging the USB cable stops call audio: the Android phone restarts USB debugging and, without Wi-Fi, the audio helper does not come back. After unplugging, turn on Wi-Fi there for a few seconds."))
+        }
+        if let mic = status.helper.mic {
+            explanations.append(CallAudioRows.micFooter(mic))
+        } else if CallAudioRows.showsMicToggle(status) {
+            explanations.append(String(localized: "Off is safest: on some Android phones muting their microphone also mutes your voice for the other side. When it is on, Tether checks during each call and turns the mute off if your voice does not get through."))
+        }
+        if let micWarning {
+            explanations.append(Microphone.text(micWarning))
+        }
+        return explanations
     }
 }
 
@@ -561,7 +681,6 @@ private struct SetupGuideSection: View {
                 Button(action: scan) {
                     Label("Scan Pairing Code", systemImage: "qrcode.viewfinder")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(.black)
                         .multilineTextAlignment(.center)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
@@ -659,7 +778,11 @@ struct VPNSection: View {
         } header: {
             Text("VPN")
         } footer: {
-            Text("Turn the VPN on in its own app on the Android phone. The phone's hotspot and Bluetooth tethering do not go through it (Android sends tethered traffic straight out), so Share VPN runs a proxy on the phone whose traffic does. This iPhone can use it over the hotspot (one-time proxy setting); over Bluetooth tethering only with a proxy app.")
+            LinkInformationFooter(
+                summary: String(localized: "Use Android VPN on this iPhone."),
+                title: String(localized: "VPN"),
+                explanations: [String(localized: "Turn the VPN on in its own app on the Android phone. The phone's hotspot and Bluetooth tethering do not go through it (Android sends tethered traffic straight out), so Share VPN runs a proxy on the phone whose traffic does. This iPhone can use it over the hotspot (one-time proxy setting); over Bluetooth tethering only with a proxy app.")]
+            )
         }
     }
 }
@@ -878,12 +1001,20 @@ struct PhoneLinksSection: View {
             Text("Numbers in other apps")
         } footer: {
             if model.contactsSource == .iphone {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Cellular shows the contacts on this iPhone; add and edit them here or in the Contacts app.")
-                    Text("Calls made here also appear in the Phone app's Recents; tapping one calls back through the Android phone. To call numbers you tap in other apps, choose this app in Settings › Apps › Default Apps › Calling (needs a paid Apple developer account), or use the \"Call with\" shortcut in the Shortcuts app.")
-                }
+                LinkInformationFooter(
+                    summary: String(localized: "Manage calls and contacts here."),
+                    title: String(localized: "Numbers in other apps"),
+                    explanations: [
+                        String(localized: "Cellular shows the contacts on this iPhone; add and edit them here or in the Contacts app."),
+                        String(localized: "Calls made here also appear in the Phone app's Recents; tapping one calls back through the Android phone. To call numbers you tap in other apps, choose this app in Settings › Apps › Default Apps › Calling (needs a paid Apple developer account), or use the \"Call with\" shortcut in the Shortcuts app.")
+                    ]
+                )
             } else {
-                Text("Copy contacts puts the Android phone's contacts in a \"Tether\" group in this iPhone's Contacts, kept up to date, so the Phone app, Siri and caller ID show their names; numbers already in your own contacts are left out. Switching it off deletes exactly those copies. Calls made here also appear in the Phone app's Recents; tapping one calls back through the Android phone. To call numbers you tap in other apps, choose this app in Settings › Apps › Default Apps › Calling (needs a paid Apple developer account), or use the \"Call with\" shortcut in the Shortcuts app.")
+                LinkInformationFooter(
+                    summary: String(localized: "Manage calls and contacts here."),
+                    title: String(localized: "Numbers in other apps"),
+                    explanations: [String(localized: "Copy contacts puts the Android phone's contacts in a \"Tether\" group in this iPhone's Contacts, kept up to date, so the Phone app, Siri and caller ID show their names; numbers already in your own contacts are left out. Switching it off deletes exactly those copies. Calls made here also appear in the Phone app's Recents; tapping one calls back through the Android phone. To call numbers you tap in other apps, choose this app in Settings › Apps › Default Apps › Calling (needs a paid Apple developer account), or use the \"Call with\" shortcut in the Shortcuts app.")]
+                )
             }
         }
     }
@@ -904,7 +1035,11 @@ struct SigningSection: View {
             } header: {
                 Text("Renewal")
             } footer: {
-                Text("Refresh the app before this date in the tool you installed it with (SideStore, AltStore or Sideloadly). A free Apple account's signature lasts 7 days.")
+                LinkInformationFooter(
+                    summary: String(localized: "Refresh the app before it expires."),
+                    title: String(localized: "Renewal"),
+                    explanations: [String(localized: "Refresh the app before this date in the tool you installed it with (SideStore, AltStore or Sideloadly). A free Apple account's signature lasts 7 days.")]
+                )
             }
         }
     }
@@ -1020,7 +1155,11 @@ struct PhoneToolsSection: View {
         } header: {
             Text("Phone tools")
         } footer: {
-            Text("Carrier codes are sent from the Android phone's SIM and may cost money. Find phone rings the Android phone loudly for up to 30 seconds, until it is unlocked or you switch it off.")
+            LinkInformationFooter(
+                summary: String(localized: "Carrier codes may cost money."),
+                title: String(localized: "Phone tools"),
+                explanations: [String(localized: "Carrier codes are sent from the Android phone's SIM and may cost money. Find phone rings the Android phone loudly for up to 30 seconds, until it is unlocked or you switch it off.")]
+            )
         }
     }
 }
@@ -1086,7 +1225,6 @@ struct PairingView: View {
                     Button { openManualEntry() } label: {
                         Label("Enter Code Manually", systemImage: "keyboard")
                             .font(.body.weight(.semibold))
-                            .foregroundStyle(.black)
                             .multilineTextAlignment(.center)
                             .padding(.vertical, 6)
                             .frame(maxWidth: .infinity)
@@ -1098,7 +1236,7 @@ struct PairingView: View {
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity, alignment: .top)
             }
-            .background(Color.black.ignoresSafeArea())
+            .background(Color(.systemBackground).ignoresSafeArea())
             .navigationTitle("Scan Pairing Code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1106,7 +1244,6 @@ struct PairingView: View {
             }
         }
         .tint(accent)
-        .environment(\.colorScheme, .dark)
         .onChangeCompat(of: scenePhase) { phase in
             if phase == .active, cameraState == .permissionDenied,
                AVCaptureDevice.authorizationStatus(for: .video) == .authorized {

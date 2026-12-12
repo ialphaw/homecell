@@ -76,8 +76,12 @@ final class CallScreenUITests: TetherUITestCase {
         launch(["-TetherDemoCall", "-TetherDemoBusy"])
         wait(element("incall.status"))
         XCTAssertEqual(element("incall.status").label, "Busy")
+        wait(element("incall.end"), "End must remain visible to stop the busy tone")
         XCTAssertTrue(element("incall.end").isEnabled, "End must stop the busy tone")
-        XCTAssertFalse(element("incall.speaker").isEnabled, "call buttons are on after the call ended")
+        for id in ["incall.speaker", "incall.hold", "incall.mute"] {
+            XCTAssertFalse(element(id).exists, "\(id) should be hidden after the call ended")
+            XCTAssertFalse(element(id).isHittable, "\(id) should not be hittable after the call ended")
+        }
         tap(element("incall.end"))
         waitGone(element("incall.end"))
     }
@@ -86,7 +90,12 @@ final class CallScreenUITests: TetherUITestCase {
         launch(["-TetherDemoCall", "-TetherDemoCallFailed"])
         wait(element("incall.status"))
         XCTAssertEqual(element("incall.status").label, "Call failed")
+        wait(element("incall.end"), "End should remain visible while the failure tone plays")
         XCTAssertTrue(element("incall.end").isEnabled)
+        for id in ["incall.speaker", "incall.hold", "incall.mute"] {
+            XCTAssertFalse(element(id).exists, "\(id) should be hidden after the call ended")
+            XCTAssertFalse(element(id).isHittable, "\(id) should not be hittable after the call ended")
+        }
     }
 
     func testNoCallAudioNotice() {
