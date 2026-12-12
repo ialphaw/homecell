@@ -349,6 +349,17 @@ class RelayClientTest {
         assertTrue(awaitConnected())
     }
 
+    @Test fun failedConnectLogsFailureAndReconnect() = withFixture {
+        server.enqueue(MockResponse().setResponseCode(503))
+
+        client.start()
+        requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        scheduler.await(1_000L)
+
+        assertTrue(logs.any { it.startsWith("relay: failed ") })
+        assertTrue(logs.contains("relay: reconnect in 1000 ms"))
+    }
+
     @Test fun reconnectDoesNotResolveOldPushWithNewSocketResult() = withFixture {
         val first = ServerListener()
         start(first)
@@ -435,6 +446,7 @@ class RelayClientTest {
         val server = MockWebServer()
         val store = FakeStore()
         val scheduler = TestScheduler()
+        val logs = CopyOnWriteArrayList<String>()
         val http = OkHttpClient()
         val transports = CopyOnWriteArrayList<Transport>()
         private val transportEvents = LinkedBlockingQueue<Transport>()
@@ -448,7 +460,7 @@ class RelayClientTest {
                 transports += it
                 onTransport(it)
                 transportEvents.offer(it)
-            }, scheduler::schedule)
+            }, scheduler::schedule, log = { event -> logs.add(event) })
             client.addListener { stateChanges.offer(client.connected to client.peerUp) }
         }
 

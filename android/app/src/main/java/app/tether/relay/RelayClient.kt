@@ -1,5 +1,6 @@
 package app.tether.relay
 
+import app.tether.link.LinkLog
 import app.tether.link.Transport
 import java.util.LinkedHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -18,6 +19,7 @@ class RelayClient(
     private val http: OkHttpClient,
     private val onTransport: (Transport) -> Unit,
     private val schedule: (delayMs: Long, block: () -> Unit) -> Unit,
+    private val log: (String) -> Unit = LinkLog::add,
 ) {
     @Volatile var connected: Boolean = false
         private set
@@ -37,13 +39,22 @@ class RelayClient(
 
     /** Starts one authenticated socket when a room is configured. */
     fun start() {
-        val config = store.config ?: return
+        val config = store.config
+        if (config == null) {
+            logRelay("relay: start skipped (no room)")
+            return
+        }
         val run = synchronized(lock) {
-            if (running) return
+            if (running) return@synchronized null
             running = true
             reconnectAttempt = 0
             ++lifecycle
         }
+        if (run == null) {
+            logRelay("relay: start skipped (already running)", config)
+            return
+        }
+        logRelay("relay: start", config)
         openSocket(config, run)
     }
 
@@ -153,12 +164,20 @@ class RelayClient(
             .url(config.wsUrl())
             .header("Authorization", "Bearer ${config.phoneSecret}")
             .build()
+        var retryDelay: Long? = null
         synchronized(lock) {
-            if (!running || lifecycle != run || socket != null || connecting) return
+            if (!running || lifecycle != run || socket != null || connecting) {
+                logRelay(
+                    "relay: connect skipped (running=$running, current=${lifecycle == run}, socket=${socket != null}, connecting=$connecting)",
+                    config,
+                )
+                return
+            }
             connecting = true
             try {
+                logRelay("relay: connecting", config)
                 socket = http.newWebSocket(request, object : WebSocketListener() {
-                    override fun onOpen(webSocket: WebSocket, response: Response) = handleOpen(webSocket, run)
+                    override fun onOpen(webSocket: WebSocket, response: Response) = handleOpen(webSocket, run, config)
                     override fun onMessage(webSocket: WebSocket, text: String) = handleText(webSocket, run, config.room, text)
                     override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) =
                         handleBinary(webSocket, run, config.room, bytes.toByteArray())
@@ -166,17 +185,32 @@ class RelayClient(
                         val responseCode = if (code == 1005 || code == 1006) 1000 else code
                         webSocket.close(responseCode, reason)
                     }
-                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = handleSocketEnd(webSocket, run)
-                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        logRelay("relay: closed $code $reason", config)
                         handleSocketEnd(webSocket, run)
+                    }
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        logRelay(
+                            "relay: failed ${t.javaClass.simpleName}: ${t.message} (HTTP ${response?.code ?: "-"})",
+                            config,
+                        )
+                        handleSocketEnd(webSocket, run)
+                    }
                 })
+            } catch (e: Exception) {
+                logRelay("relay: connect threw ${e.javaClass.simpleName}: ${e.message}", config)
+                if (running && lifecycle == run) {
+                    retryDelay = backoffMs(reconnectAttempt)
+                    reconnectAttempt++
+                }
             } finally {
                 connecting = false
             }
         }
+        retryDelay?.let { scheduleReconnect(it, run) }
     }
 
-    private fun handleOpen(webSocket: WebSocket, run: Long) {
+    private fun handleOpen(webSocket: WebSocket, run: Long, config: RelayConfig) {
         val changed = synchronized(lock) {
             if (!isCurrent(webSocket, run)) return
             val changed = !connected || peerUp
@@ -185,6 +219,7 @@ class RelayClient(
             reconnectAttempt = 0
             changed
         }
+        logRelay("relay: connected", config)
         if (changed) notifyListeners()
     }
 
@@ -325,6 +360,7 @@ class RelayClient(
     }
 
     private fun scheduleReconnect(delayMs: Long, run: Long) {
+        logRelay("relay: reconnect in $delayMs ms")
         schedule(delayMs) {
             val retry = synchronized(lock) { running && lifecycle == run && socket == null && !connecting }
             if (retry) store.config?.let { openSocket(it, run) }
@@ -336,8 +372,19 @@ class RelayClient(
 
     private fun notifyListeners() { listeners.forEach { it() } }
 
+    private fun logRelay(event: String, config: RelayConfig? = store.config) {
+        var safeEvent = URL_PATTERN.replace(event, "[url]")
+        if (config != null) {
+            if (config.room.isNotEmpty()) safeEvent = safeEvent.replace(config.room, "[redacted]")
+            if (config.phoneSecret.isNotEmpty()) safeEvent = safeEvent.replace(config.phoneSecret, "[redacted]")
+            if (config.clientSecret.isNotEmpty()) safeEvent = safeEvent.replace(config.clientSecret, "[redacted]")
+        }
+        log(safeEvent)
+    }
+
     companion object {
         private val PUSH_ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,32}$")
+        private val URL_PATTERN = Regex("""(?i)\b(?:https?|wss?)://\S+""")
 
         /** Exponential reconnect delay: 1, 2, 4 … seconds, capped at 60 seconds. */
         fun backoffMs(attempt: Int): Long = minOf(1_000L * (1L shl attempt.coerceIn(0, 6)), 60_000L)
