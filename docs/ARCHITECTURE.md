@@ -41,6 +41,14 @@
 - **Ownership**: the Android phone is the source of truth for texts, contacts, calls, read state, blocks and
   favourites. The iPhone keeps a snapshot for instant start and offline viewing.
 
+## Call audio over WebRTC (relay mode)
+
+For calls whose link uses the internet relay, the phones negotiate the audio path through `rtc` messages on the
+existing sealed control channel. Each side gets TURN credentials from the relay's `/turn` endpoint. A WebRTC data
+channel carries audio over UDP on the best available route, including Cloudflare TURN. Audio remains end-to-end
+encrypted with the link's session keys. If WebRTC is unavailable, audio falls back automatically to relay records;
+Bluetooth calls are unchanged.
+
 ## libopus on the iPhone
 
 `ios/TetherCore/Sources/COpus` vendors libopus 1.5.2 (floating point, no assembly or intrinsics; `config/config.h` is

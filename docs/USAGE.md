@@ -37,6 +37,13 @@ what you do on the Android phone shows up on the iPhone, and the other way round
   voice in the next bridged call; the other routes are still tried when it fails. **Automatic** (the default) puts
   the route the last call-audio self-test chose first, or keeps Tether's own order.
 
+### Call audio over WebRTC (relay mode)
+
+For calls over the internet relay, WebRTC carries audio over UDP using the best available route, including Cloudflare
+TURN. Audio stays end-to-end encrypted with the link's keys; if WebRTC is unavailable, Tether automatically falls
+back to relay audio. Bluetooth calls are unchanged. The iPhone toggle is at **Link › Relay › WebRTC call audio**
+(on by default). During a call, the status line shows `Audio: WebRTC · …` or `Audio: relay`.
+
 ## Calling numbers from other apps
 
 Numbers tapped elsewhere on the iPhone (Safari, Mail, Notes, a contact card, a `tel:` link) can be called through the
