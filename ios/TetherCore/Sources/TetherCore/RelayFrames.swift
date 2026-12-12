@@ -1,6 +1,11 @@
 import Foundation
 
 enum RelayFrames {
+    struct RetryState: Equatable {
+        var attempt = 0
+        var notBefore = Date.distantPast
+    }
+
     enum Parsed: Equatable {
         case peer(up: Bool)
         case pong
@@ -41,5 +46,18 @@ enum RelayFrames {
         case 4: return 5
         default: return nil
         }
+    }
+
+    static func retryAfterFailure(_ state: RetryState, at now: Date, rejectReason: Int? = nil) -> RetryState {
+        var notBefore = max(state.notBefore, now.addingTimeInterval(backoffSeconds(forAttempt: state.attempt)))
+        if let rejectReason,
+           let delay = rejectRetryDelay(forReason: rejectReason) {
+            notBefore = max(notBefore, now.addingTimeInterval(delay))
+        }
+        return RetryState(attempt: state.attempt + 1, notBefore: notBefore)
+    }
+
+    static func sessionEstablished() -> RetryState {
+        RetryState()
     }
 }

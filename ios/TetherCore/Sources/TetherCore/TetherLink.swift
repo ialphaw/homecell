@@ -51,8 +51,10 @@ public final class TetherLink: NSObject {
     private var relaySocket: URLSessionWebSocketTask?
     private var relaySocketGeneration: UInt64 = 0
     private var relaySocketOpen = false
-    private var relayRetryAttempt = 0
+    private var relayRetryState = RelayFrames.RetryState()
     private var relayRetryItem: DispatchWorkItem?
+    private var relayHandshakeItem: DispatchWorkItem?
+    private var relayPeerIsUp = false
     private var relaySendsInFlight = 0
     private var relayAppIsActive = false
     private var relayForegroundTimer: DispatchSourceTimer?
@@ -375,10 +377,11 @@ public final class TetherLink: NSObject {
     private func failAndRetry(_ reason: String) {
         delegate?.link(self, didFail: reason)
         if store.relay != nil {
+            let retryAt = recordRelayFailure()
             cancelRelaySocket()
             resetSession(reason: reason)
             state = isPaired ? .searching : .unpaired
-            scheduleRelayReconnect()
+            scheduleRelayReconnect(at: retryAt)
             return
         }
         // The session ended but the Bluetooth connection is still up (the Android phone closed the channel, a stalled
@@ -604,8 +607,8 @@ public final class TetherLink: NSObject {
                     // busy with a test or restoring – but back off instead of retrying every 2 s.
                     delegate?.link(self, didFail: "The Android phone does not recognise this iPhone. If you unpaired it there, pair again.")
                     if transport == "relay",
-                       let delay = RelayFrames.rejectRetryDelay(forReason: Int(reason)) {
-                        retryRelayAfterHandshakeReject(reason: "rejected 2", after: delay)
+                       RelayFrames.rejectRetryDelay(forReason: Int(reason)) != nil {
+                        retryRelayAfterHandshakeReject(reason: "rejected 2", rejectReason: Int(reason))
                     } else {
                         disconnect(reason: "rejected 2")
                         state = .searching   // waiting to retry, not still handshaking
@@ -614,8 +617,8 @@ public final class TetherLink: NSObject {
                     return
                 case 4:
                     if transport == "relay",
-                       let delay = RelayFrames.rejectRetryDelay(forReason: Int(reason)) {
-                        retryRelayAfterHandshakeReject(reason: "peripheral busy", after: delay)
+                       RelayFrames.rejectRetryDelay(forReason: Int(reason)) != nil {
+                        retryRelayAfterHandshakeReject(reason: "peripheral busy", rejectReason: Int(reason))
                     } else {
                         disconnect(reason: "peripheral busy")
                         state = .searching   // waiting to retry, not still handshaking
@@ -645,7 +648,10 @@ public final class TetherLink: NSObject {
             if let p = peripheral { store.peripheralID = p.identifier }
             if transport != "relay" { central.stopScan() }
             state = .connected(transport: transport)
-            if transport == "relay" { relayRetryAttempt = 0 }
+            if transport == "relay" {
+                relayRetryState = RelayFrames.sessionEstablished()
+                relayHandshakeItem?.cancel(); relayHandshakeItem = nil
+            }
             sessionSince = Date()
             restartsOnOpenConnection = 0
             log("session up over \(transport)")
@@ -706,9 +712,18 @@ public final class TetherLink: NSObject {
         guard store.relay != nil, isPaired else { return }
         switch RelayFrames.parse(text) {
         case .peer(up: true):
-            if session != nil || handshake != nil { resetSession(reason: "relay peer restarted") }
-            openTransport("relay")
+            relayPeerIsUp = true
+            if handshake != nil, transport == "relay" {
+                _ = recordRelayFailure()
+                resetSession(reason: "relay peer restarted during handshake")
+            } else if session != nil || handshake != nil {
+                resetSession(reason: "relay peer restarted")
+            }
+            startRelayHandshakeIfReady()
         case .peer(up: false):
+            if handshake != nil, transport == "relay" { _ = recordRelayFailure() }
+            relayPeerIsUp = false
+            relayHandshakeItem?.cancel(); relayHandshakeItem = nil
             resetSession(reason: "relay peer disconnected")
             state = .searching
         case .pong, .ignored:
@@ -716,14 +731,41 @@ public final class TetherLink: NSObject {
         }
     }
 
+    private func startRelayHandshakeIfReady() {
+        guard store.relay != nil, isPaired, relayPeerIsUp, relaySocket != nil,
+              session == nil, handshake == nil else { return }
+        relayHandshakeItem?.cancel(); relayHandshakeItem = nil
+        let delay = relayRetryState.notBefore.timeIntervalSinceNow
+        guard delay > 0 else {
+            openTransport("relay")
+            return
+        }
+
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.relayHandshakeItem = nil
+            guard self.store.relay != nil, self.isPaired, self.relayPeerIsUp,
+                  self.relaySocket != nil, self.session == nil, self.handshake == nil else { return }
+            if self.relayRetryState.notBefore > Date() {
+                self.startRelayHandshakeIfReady()
+            } else {
+                self.openTransport("relay")
+            }
+        }
+        relayHandshakeItem = item
+        queue.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
     private func openRelaySocket() {
         guard let config = store.relay, isPaired else { return }
         startRelayPathMonitorIfNeeded()
         relayRetryItem?.cancel(); relayRetryItem = nil
+        relayHandshakeItem?.cancel(); relayHandshakeItem = nil
+        relayPeerIsUp = false
         guard let url = config.webSocketURL else {
             delegate?.link(self, didFail: "invalid relay WebSocket URL")
             state = .searching
-            scheduleRelayReconnect()
+            scheduleRelayReconnect(at: recordRelayFailure())
             return
         }
 
@@ -812,6 +854,8 @@ public final class TetherLink: NSObject {
 
     private func cancelRelaySocket() {
         relayRetryItem?.cancel(); relayRetryItem = nil
+        relayHandshakeItem?.cancel(); relayHandshakeItem = nil
+        relayPeerIsUp = false
         let oldSocket = relaySocket
         relaySocket = nil
         relaySocketGeneration &+= 1
@@ -821,15 +865,24 @@ public final class TetherLink: NSObject {
         oldSocket?.cancel(with: .goingAway, reason: nil)
     }
 
-    private func retryRelayAfterHandshakeReject(reason: String, after delay: TimeInterval) {
-        cancelRelaySocket()
+    private func recordRelayFailure(rejectReason: Int? = nil) -> Date {
+        relayRetryState = RelayFrames.retryAfterFailure(relayRetryState, at: Date(), rejectReason: rejectReason)
+        return relayRetryState.notBefore
+    }
+
+    private func retryRelayAfterHandshakeReject(reason: String, rejectReason: Int) {
+        _ = recordRelayFailure(rejectReason: rejectReason)
+        relayPeerIsUp = false
+        relayHandshakeItem?.cancel(); relayHandshakeItem = nil
         resetSession(reason: reason)
         state = isPaired ? .searching : .unpaired
-        scheduleRelayReconnect(after: delay)
     }
 
     private func relaySocketEnded(_ socket: URLSessionWebSocketTask, generation: UInt64, reason: String) {
         guard isCurrentRelaySocket(socket, generation: generation) else { return }
+        let retryAt = recordRelayFailure()
+        relayHandshakeItem?.cancel(); relayHandshakeItem = nil
+        relayPeerIsUp = false
         relaySocket = nil
         relaySocketGeneration &+= 1
         relaySocketOpen = false
@@ -839,18 +892,11 @@ public final class TetherLink: NSObject {
         resetSession(reason: reason)
         delegate?.link(self, didFail: reason)
         state = isPaired ? .searching : .unpaired
-        scheduleRelayReconnect()
+        scheduleRelayReconnect(at: retryAt)
     }
 
-    private func scheduleRelayReconnect(after fixedDelay: TimeInterval? = nil) {
+    private func scheduleRelayReconnect(at deadline: Date) {
         guard store.relay != nil, isPaired else { return }
-        let delay: TimeInterval
-        if let fixedDelay {
-            delay = fixedDelay
-        } else {
-            delay = RelayFrames.backoffSeconds(forAttempt: relayRetryAttempt)
-            relayRetryAttempt += 1
-        }
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.relayRetryItem = nil
@@ -859,11 +905,12 @@ public final class TetherLink: NSObject {
         }
         relayRetryItem?.cancel()
         relayRetryItem = item
-        queue.asyncAfter(deadline: .now() + delay, execute: item)
+        queue.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow), execute: item)
     }
 
     private func reconnectRelayImmediately(_ reason: String) {
         relayRetryItem?.cancel(); relayRetryItem = nil
+        if transport == "relay", handshake != nil { _ = recordRelayFailure() }
         resetSession(reason: reason)
         cancelRelaySocket()
         state = isPaired ? .searching : .unpaired

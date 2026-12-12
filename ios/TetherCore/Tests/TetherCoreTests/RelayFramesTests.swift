@@ -37,4 +37,31 @@ final class RelayFramesTests: XCTestCase {
         XCTAssertNil(RelayFrames.rejectRetryDelay(forReason: 1))
         XCTAssertNil(RelayFrames.rejectRetryDelay(forReason: 3))
     }
+    func testHandshakeFailuresBackOffUntilSessionEstablished() {
+        let start = Date(timeIntervalSince1970: 100)
+        var retry = RelayFrames.RetryState()
+        let failures: [(TimeInterval, TimeInterval)] = [(0, 1), (1, 2), (3, 4)]
+        for (elapsed, delay) in failures {
+            let at = start.addingTimeInterval(elapsed)
+            retry = RelayFrames.retryAfterFailure(retry, at: at)
+            XCTAssertEqual(retry.notBefore.timeIntervalSince(at), delay, accuracy: 0.000_001)
+        }
+
+        retry = RelayFrames.sessionEstablished()
+        XCTAssertEqual(retry, RelayFrames.RetryState())
+        let afterReconnect = RelayFrames.retryAfterFailure(retry, at: start.addingTimeInterval(7))
+        XCTAssertEqual(afterReconnect.notBefore.timeIntervalSince(start), 8, accuracy: 0.000_001)
+    }
+
+    func testHandshakeRejectDeadlineUsesLaterOfGenericAndReasonBackoff() {
+        let start = Date(timeIntervalSince1970: 100)
+        let retry = RelayFrames.retryAfterFailure(RelayFrames.RetryState(), at: start, rejectReason: 2)
+        XCTAssertEqual(retry.notBefore.timeIntervalSince(start), 60, accuracy: 0.000_001)
+        let busy = RelayFrames.retryAfterFailure(RelayFrames.RetryState(), at: start, rejectReason: 4)
+        XCTAssertEqual(busy.notBefore.timeIntervalSince(start), 5, accuracy: 0.000_001)
+
+        let existingDeadline = RelayFrames.RetryState(attempt: 1, notBefore: start.addingTimeInterval(10))
+        let extended = RelayFrames.retryAfterFailure(existingDeadline, at: start, rejectReason: 4)
+        XCTAssertEqual(extended.notBefore.timeIntervalSince(start), 10, accuracy: 0.000_001)
+    }
 }
