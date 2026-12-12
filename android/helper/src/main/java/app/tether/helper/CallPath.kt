@@ -227,10 +227,13 @@ class PathWatch(private val testLine: Boolean, private val deadSeconds: Int = 15
          * The injection track is taken clearly slower than real time ([hz] measured over the active call, nominal
          * [rate]): no call's uplink runs off its own clock. A Poco X3 Pro (issue #14, Qualcomm, custom Android 16) took
          * `telephony_tx` at 14768 Hz and the far end heard nothing; working phones measure within 0.1 % (Galaxy A73
-         * 15993 Hz, the reference phone 16000 Hz). Only said, never acted on: the same phone's silent calls also showed
-         * 16000 Hz at times, so it is a hint for the report, not proof.
+         * 15993 Hz, the reference phone 16000 Hz). In Automatic, a slow injection is moved to the next method; a method
+         * chosen in Settings › Uplink method stays, because some phones carry voice despite a slower clock.
          */
         fun slowInject(hz: Double, rate: Int): Boolean = hz > 0 && hz < rate * 0.95
+
+        /** A slow injection is moved to the next method only in Automatic; a method chosen in Settings › Uplink method stays (A52: `telephony_tx` at ~15.2 kHz carries the voice, the next method does not). */
+        fun switchOnSlow(injectFixed: Boolean): Boolean = !injectFixed
 
         fun slowText(inject: String?, routed: String?, hz: Double, rate: Int): String =
             "the uplink injection ($inject, routed $routed) is taken at about ${Math.round(hz)} Hz instead of $rate Hz: this phone " +

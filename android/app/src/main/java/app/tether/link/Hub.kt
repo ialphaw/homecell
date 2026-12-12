@@ -1490,7 +1490,8 @@ class Hub(private val app: TetherApp) : ConnectionListener {
                 micMute = LocalMutes.wantMicMute(micSetting, mem), micCheck = LocalMutes.wantCheck(mem),
                 redirect = if (test) JSONObject() else MicPath.memoryJson(redirectMemory()),
                 muteMemory = if (test) null else mem?.wire, active = sentActive,
-                callFwd = if (test) null else CallForwardMemory.startField(callFwdAllowed, callFwdMemory()))
+                callFwd = if (test) null else CallForwardMemory.startField(callFwdAllowed, callFwdMemory()),
+                injectFixed = uplinkPreference.selection != UplinkPreference.Method.AUTO)
         }
 
         /** Tells the helper when the bridged call becomes active (dialing → connected, hold → unhold) or stops being so. */

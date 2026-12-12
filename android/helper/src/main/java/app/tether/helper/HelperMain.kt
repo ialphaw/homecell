@@ -372,6 +372,7 @@ object HelperMain {
             val injectMs = cfg.optInt("injectMs", 40)
             this.injectMs = injectMs
             injectTried.clear(); injectOrder = emptyList(); injectWhy = ""; injectSwitched = null; startErrors = JSONArray()
+            injectFixed = cfg.optBoolean("injectFixed")
             startId = cfg.opt("id") ?: JSONObject.NULL
             lastStart = JSONObject(cfg.toString())
             callFwdFirst = cfg.optString("callFwd") == "first"
@@ -551,6 +552,7 @@ object HelperMain {
         @Volatile private var injectWhy = ""
         /** A newer injection replaced a dead one during this call (INFO `injectSwitched`). */
         @Volatile private var injectSwitched: String? = null
+        @Volatile private var injectFixed = false
 
         /** The start INFO (the app logs it as "call audio path: …"); sent again when the injection changes mid-call. */
         private fun startInfo(): JSONObject {
@@ -774,7 +776,9 @@ object HelperMain {
                         if (PathWatch.slowInject(hz, rate)) {
                             slowSaid = true
                             var text = PathWatch.slowText(inj.name, inj.routedTo(), hz, rate)
-                            if (switchInject(gen, "taken at about ${Math.round(hz)} Hz instead of $rate Hz")) text += "; trying the next inject method"
+                            if (PathWatch.switchOnSlow(injectFixed)) {
+                                if (switchInject(gen, "taken at about ${Math.round(hz)} Hz instead of $rate Hz")) text += "; trying the next inject method"
+                            } else text += "; kept: chosen in Settings › Uplink method"
                             ShellEnv.log("path: $text"); autoDiag("up-slow")
                             info(JSONObject().put("path", JSONObject().put("event", "up-slow").put("note", text)))
                         } else if (hz > 0) slowSaid = true

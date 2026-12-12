@@ -224,12 +224,12 @@ class HelperBridge(private val ctx: Context) {
      */
     fun start(rate: Int, capture: String = "auto", inject: String = "auto", injectMs: Int = 40, testLine: Boolean = false,
               mic: String = "auto", micMute: Boolean = false, micCheck: Boolean = true, redirect: JSONObject = JSONObject(),
-              muteMemory: String? = null, active: Boolean = true, callFwd: String? = null): Boolean {
+              muteMemory: String? = null, active: Boolean = true, callFwd: String? = null, injectFixed: Boolean = false): Boolean {
         val id = ++startId
         lastInfo = null; lastUplink = null; lastMic = null
         return send(START, JSONObject().put("id", id).put("rate", rate).put("capture", capture).put("inject", inject).put("injectMs", injectMs)
             .put("testLine", testLine).put("mic", mic).put("micMute", micMute).put("micCheck", micCheck).put("redirect", redirect)
-            .put("muteMemory", muteMemory ?: JSONObject.NULL).put("active", active)
+            .put("muteMemory", muteMemory ?: JSONObject.NULL).put("active", active).put("injectFixed", injectFixed)
             .apply { callFwd?.let { put("callFwd", it) } }
             .toString().toByteArray())
     }
