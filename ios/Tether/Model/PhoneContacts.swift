@@ -67,15 +67,15 @@ final class PhoneContacts {
         let favourites = Set(UserDefaults.standard.stringArray(forKey: Self.favouritesKey) ?? [])
         let loading = Task.detached(priority: .userInitiated) { () throws -> (contacts: [Contact], identifiers: [Int64: String]) in
             let keys: [CNKeyDescriptor] = [
-                CNContactIdentifierKey,
-                CNContactGivenNameKey,
-                CNContactFamilyNameKey,
-                CNContactOrganizationNameKey,
-                CNContactPhoneNumbersKey,
-                CNContactEmailAddressesKey,
-                CNContactThumbnailImageDataKey,
+                CNContactIdentifierKey as CNKeyDescriptor,
+                CNContactGivenNameKey as CNKeyDescriptor,
+                CNContactFamilyNameKey as CNKeyDescriptor,
+                CNContactOrganizationNameKey as CNKeyDescriptor,
+                CNContactPhoneNumbersKey as CNKeyDescriptor,
+                CNContactEmailAddressesKey as CNKeyDescriptor,
+                CNContactThumbnailImageDataKey as CNKeyDescriptor,
                 CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
-            ].map { $0 as CNKeyDescriptor }
+            ]
             let request = CNContactFetchRequest(keysToFetch: keys)
             let store = CNContactStore()
             var contacts: [Contact] = []
@@ -143,6 +143,7 @@ final class PhoneContacts {
         if #available(iOS 18, *), status == .limited { return .granted }
         switch status {
         case .authorized: return .granted
+        case .limited: return .granted
         case .denied, .restricted: return .denied
         case .notDetermined: return .unknown
         @unknown default: return .denied
