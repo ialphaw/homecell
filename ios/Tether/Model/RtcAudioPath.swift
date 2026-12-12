@@ -206,7 +206,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         guard isCurrent(id) else { return }
         let config = relayConfig()
         let servers: [RTCIceServer]
-        if let config, let turn = try? await WebRtcSupport.fetchTurnServers(config: config, timeoutInterval: 8) {
+        if let config, let turn = try? await WebRtcSupport.fetchTurnServers(config: config, timeoutInterval: 3) {
             servers = turn
         } else {
             servers = WebRtcSupport.stunOnlyServers
@@ -374,7 +374,6 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
             guard sendAttemptID == id else { lock.unlock(); return }
             sendHealth.received(at: now)
             pendingRtcFrames[ReceivedFrameKey(frame), default: 0] += 1
-            metrics.recordPath("webrtc")
             lock.unlock()
             link.deliverSideAudio(frame)
         }
