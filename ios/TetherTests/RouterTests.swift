@@ -11,8 +11,17 @@ final class RouterTests: XCTestCase {
     override func setUp() async throws {
         await MainActor.run {
             AppModel.shared.resetForTests()
+            let calls = AppModel.shared.calls
+            calls.providerDidReset(calls.provider)
+            calls.linkLost()
+            AppModel.shared.showCallScreen = false
+            AppModel.shared.callScreenDismissed = false
             Router.shared.dialRequest = nil; Router.shared.pairRequest = nil; Router.shared.tab = .messages; Router.shared.linkWaitTries = 1
         }
+    }
+
+    private func call(_ cid: String, _ state: String, dir: String = "in") {
+        feed(AppModel.shared, wire(MsgType.callState, CallInfo(cid: cid, num: "+10000000001", state: state, dir: dir)))
     }
 
     /// Any web page can open tel: links: they only ask (Keypad + "Call …?"), never dial.
@@ -68,6 +77,61 @@ final class RouterTests: XCTestCase {
         XCTAssertNil(r.pairRequest)
         XCTAssertEqual(r.tab, .messages)
         XCTAssertNil(AppModel.shared.lastError)
+    }
+
+    func testBarkMessagesLinkSelectsMessages() {
+        r.tab = .recents
+        r.open(url: URL(string: "tether://messages")!)
+        XCTAssertEqual(r.tab, .messages)
+    }
+
+    func testBarkCallLinkShowsExistingRingingCall() {
+        call("ring-1", "ringing")
+        r.open(url: URL(string: "tether://call?cid=ring-1")!)
+        XCTAssertEqual(AppModel.shared.calls.cid(for: try! XCTUnwrap(AppModel.shared.callScreen).uuid), "ring-1")
+        XCTAssertTrue(AppModel.shared.callScreen!.incoming)
+        XCTAssertTrue(AppModel.shared.showCallScreen)
+        XCTAssertFalse(AppModel.shared.callScreenDismissed)
+    }
+
+    func testBarkCallLinkWaitsForExactRingingCall() {
+        r.open(url: URL(string: "tether://call?cid=ring-2")!)
+        call("other-call", "ended")
+        XCTAssertFalse(AppModel.shared.showCallScreen)
+        call("ring-2", "ringing")
+        XCTAssertEqual(AppModel.shared.calls.cid(for: try! XCTUnwrap(AppModel.shared.callScreen).uuid), "ring-2")
+        XCTAssertTrue(AppModel.shared.showCallScreen)
+    }
+
+    func testBarkCallLinkForEndedCallSelectsRecents() {
+        r.open(url: URL(string: "tether://call?cid=ring-3")!)
+        call("ring-3", "ended")
+        XCTAssertEqual(r.tab, .recents)
+        XCTAssertFalse(AppModel.shared.showCallScreen)
+    }
+
+    func testBarkCallLinkForPreviouslyEndedCallSelectsRecents() {
+        call("ring-3b", "ended")
+        r.tab = .contacts
+        r.open(url: URL(string: "tether://call?cid=ring-3b")!)
+        XCTAssertEqual(r.tab, .recents)
+    }
+
+    func testBarkCallLinkExpiresAndIgnoresLaterRing() async throws {
+        r.tab = .contacts
+        r.open(url: URL(string: "tether://call?cid=ring-4")!)
+        try await Task.sleep(for: .seconds(15.2))
+        XCTAssertEqual(r.tab, .recents)
+        call("ring-4", "ringing")
+        XCTAssertFalse(AppModel.shared.showCallScreen)
+    }
+
+    func testBarkCallLinkRejectsInvalidCid() {
+        r.open(url: URL(string: "tether://call?cid=")!)
+        r.open(url: URL(string: "tether://call?cid=" + String(repeating: "x", count: 129))!)
+        call("invalid", "ringing")
+        XCTAssertFalse(AppModel.shared.showCallScreen)
+        XCTAssertEqual(r.tab, .messages)
     }
 
     /// A link without a number does nothing.

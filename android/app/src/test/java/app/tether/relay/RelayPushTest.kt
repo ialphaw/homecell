@@ -8,13 +8,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RelayPushTest {
-    @Test fun callRingCarriesNoCallerIdentity() {
-        val ring = JSONObject(RelayPush.ring(null))
+    @Test fun callRingUsesCallDeepLinkWithoutCallerIdentityOrCallMode() {
+        val cid = "call/+ 7"
+        val ring = JSONObject(RelayPush.ring(null, cid))
         assertEquals("Cellular", ring.getString("title"))
         assertEquals("Incoming call", ring.getString("body"))
-        assertEquals("1", ring.getString("call"))
-        assertEquals("Incoming call · SIM 2", JSONObject(RelayPush.ring("SIM 2")).getString("body"))
+        assertEquals("timeSensitive", ring.getString("level"))
+        assertEquals("minuet", ring.getString("sound"))
+        assertEquals("calls", ring.getString("group"))
+        assertEquals("0", ring.getString("isArchive"))
+        assertEquals("tether://call?cid=call%2F%2B%207", ring.getString("url"))
+        assertFalse(ring.has("call"))
         assertFalse(ring.toString().contains("+98"))
+        assertEquals("Incoming call · SIM 2", JSONObject(RelayPush.ring("SIM 2", cid)).getString("body"))
     }
 
 
@@ -49,6 +55,7 @@ class RelayPushTest {
         assertEquals("New message · code 482913", withCode.getString("body"))
         assertEquals("482913", withCode.getString("copy"))
         assertEquals("sms", withCode.getString("group"))
+        assertEquals("tether://messages", withCode.getString("url"))
         assertFalse(withCode.toString().contains("Do not share"))
 
         val plain = JSONObject(RelayPush.sms("salam, kojaii?"))
@@ -62,6 +69,7 @@ class RelayPushTest {
         assertEquals("Cellular", t.getString("title"))
         assertEquals("Test from A52", t.getString("body"))
         assertEquals("sms", t.getString("group"))
+        assertEquals("tether://messages", t.getString("url"))
     }
 
     @Test fun extractsOnlyFourToEightDigitCodesAcrossSupportedScripts() {
@@ -71,25 +79,61 @@ class RelayPushTest {
         assertEquals("0123", RelayPush.oneTimeCode("٠١٢٣"))
     }
 
-    @Test fun clearsOnlyCallNotificationsWhoseRingWasReportedSent() {
-        val calls = RelayCallPushTracker()
-        val cleared = mutableListOf<String>()
-        val reports = mutableListOf<(Boolean) -> Unit>()
+    @Test fun sendsSixCallAlertsFiveSecondsApartWithDistinctIds() {
+        val scheduler = FakeRelayCallPushScheduler()
+        val calls = RelayCallPushTracker(scheduler)
+        val times = mutableListOf<Long>()
+        val nids = mutableListOf<String>()
 
-        calls.ringing("7", { report -> reports += report; true }) { cleared += it }
-        reports[0](false)
-        calls.finished("7") { cleared += it }
+        calls.ringing("7", { number, report ->
+            times += scheduler.now
+            nids += RelayCallPushTracker.notificationId("7", number)
+            report(true)
+            true
+        }) {}
+
+        repeat(5) { scheduler.advanceBy(RelayCallPushTracker.REPEAT_INTERVAL_MS) }
+        scheduler.advanceBy(30_000)
+
+        assertEquals((0..5).map { it * RelayCallPushTracker.REPEAT_INTERVAL_MS }, times)
+        assertEquals((0..5).map { RelayCallPushTracker.notificationId("7", it) }, nids)
+        assertEquals(6, nids.distinct().size)
+    }
+
+    @Test fun endingAfterTwoPushesStopsRepeatsAndDeletesBothConfirmedNotifications() {
+        val scheduler = FakeRelayCallPushScheduler()
+        val calls = RelayCallPushTracker(scheduler)
+        val sent = mutableListOf<String>()
+        val cleared = mutableListOf<String>()
+
+        calls.ringing("8", { number, report ->
+            sent += RelayCallPushTracker.notificationId("8", number)
+            report(true)
+            true
+        }) { cleared += it }
+        scheduler.advanceBy(RelayCallPushTracker.REPEAT_INTERVAL_MS)
+        calls.finished("8")
+        scheduler.advanceBy(30_000)
+
+        assertEquals(listOf("call-8-0", "call-8-1"), sent)
+        assertEquals(sent, cleared)
+    }
+
+    @Test fun deletesPushConfirmedAfterCallFinished() {
+        val scheduler = FakeRelayCallPushScheduler()
+        val calls = RelayCallPushTracker(scheduler)
+        val cleared = mutableListOf<String>()
+        var report: ((Boolean) -> Unit)? = null
+
+        calls.ringing("9", { number, onResult ->
+            report = onResult
+            true
+        }) { cleared += it }
+        calls.finished("9")
         assertTrue(cleared.isEmpty())
 
-        calls.ringing("8", { report -> reports += report; true }) { cleared += it }
-        calls.finished("8") { cleared += it }
-        reports[1](true)
-
-        calls.ringing("9", { report -> reports += report; true }) { cleared += it }
-        reports[2](true)
-        calls.finished("9") { cleared += it }
-
-        assertEquals(listOf("call-8", "call-9"), cleared)
+        report!!(true)
+        assertEquals(listOf("call-9-0"), cleared)
     }
 
     @Test fun addsForceOnlyWhenRequestedInPushFrame() {
@@ -105,5 +149,45 @@ class RelayPushTest {
         assertEquals("abcdefghijklmnop", ordinary.getString("iv"))
 
         assertTrue(JSONObject(RelayPush.frame("frame-2", "dev", sealed, true)).getBoolean("force"))
+    }
+}
+
+private class FakeRelayCallPushScheduler : RelayCallPushScheduler {
+    private class Cancellation : RelayCallPushCancellation {
+        var cancelled = false
+        override fun cancel() { cancelled = true }
+    }
+
+    private data class Entry(
+        val at: Long,
+        val order: Int,
+        val task: () -> Unit,
+        val cancellation: Cancellation,
+    )
+
+    private val entries = mutableListOf<Entry>()
+    private var order = 0
+    var now = 0L
+        private set
+
+    override fun schedule(delayMs: Long, task: () -> Unit): RelayCallPushCancellation {
+        val cancellation = Cancellation()
+        entries += Entry(now + delayMs, order++, task, cancellation)
+        return cancellation
+    }
+
+    fun advanceBy(deltaMs: Long) {
+        val target = now + deltaMs
+        while (true) {
+            val next = entries
+                .filter { !it.cancellation.cancelled && it.at <= target }
+                .minWithOrNull(compareBy<Entry> { it.at }.thenBy { it.order })
+                ?: break
+            entries.remove(next)
+            now = next.at
+            if (!next.cancellation.cancelled) next.task()
+        }
+        entries.removeAll { it.cancellation.cancelled }
+        now = target
     }
 }

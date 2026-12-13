@@ -125,7 +125,7 @@ class RelayExtensionTest {
         assertEquals("Cellular", payload.getString("title"))
         assertEquals("Test push from Galaxy A52", payload.getString("body"))
         assertEquals("sms", payload.getString("group"))
-        assertEquals("tether://open", payload.getString("url"))
+        assertEquals("tether://messages", payload.getString("url"))
         assertEquals("timeSensitive", payload.getString("level"))
         assertEquals(true, pushedForce)
         assertTrue(harness.link.sent.isEmpty())

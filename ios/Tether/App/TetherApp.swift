@@ -37,12 +37,88 @@ final class Router {
     static let shared = Router()
     var tab: Tab = .messages
     var openThread: Int64?
+    private(set) var expectedIncomingCid: String?
+    @PerceptionIgnored private var expectedIncomingAt: Date?
+    @PerceptionIgnored private var incomingCallExpiry: Task<Void, Never>?
+    @PerceptionIgnored private var recentlyEndedIncomingCids: [String] = []
 
     enum Tab: Hashable { case recents, contacts, keypad, messages, link }
 
     func open(thread: Int64) {
         tab = .messages
         openThread = thread
+    }
+
+    private static let incomingCallWindow: TimeInterval = 15
+
+    private func clearIncomingCallExpectation() {
+        incomingCallExpiry?.cancel()
+        incomingCallExpiry = nil
+        expectedIncomingCid = nil
+        expectedIncomingAt = nil
+    }
+
+    private func finishIncomingCallExpectation() {
+        clearIncomingCallExpectation()
+        tab = .recents
+    }
+
+    private func showIncomingCallScreen(_ cid: String) -> Bool {
+        let model = AppModel.shared
+        guard let screen = model.callScreen,
+              model.calls.cid(for: screen.uuid) == cid,
+              screen.state == "ringing", screen.incoming else { return false }
+        model.callScreenDismissed = false
+        model.showCallScreen = true
+        return true
+    }
+
+    /// The matching call state arrived from Android after this notification was opened.
+    func callUpdated(_ call: CallInfo) {
+        if call.isEnded, call.isIncoming, !call.cid.isEmpty, call.cid.count <= 128 {
+            recentlyEndedIncomingCids.removeAll { $0 == call.cid }
+            recentlyEndedIncomingCids.append(call.cid)
+            if recentlyEndedIncomingCids.count > 32 { recentlyEndedIncomingCids.removeFirst() }
+        }
+
+        guard let expectedCid = expectedIncomingCid, let expectedAt = expectedIncomingAt else { return }
+        guard Date().timeIntervalSince(expectedAt) < Self.incomingCallWindow else {
+            finishIncomingCallExpectation()
+            return
+        }
+        guard call.cid == expectedCid else { return }
+        if call.isEnded {
+            finishIncomingCallExpectation()
+            return
+        }
+        guard call.state == "ringing", call.isIncoming, !call.isElsewhere else { return }
+        if showIncomingCallScreen(expectedCid) { clearIncomingCallExpectation() }
+    }
+
+    private func expectIncomingCall(_ cid: String) {
+        clearIncomingCallExpectation()
+        guard !recentlyEndedIncomingCids.contains(cid) else {
+            tab = .recents
+            return
+        }
+        expectedIncomingCid = cid
+        expectedIncomingAt = Date()
+
+        let model = AppModel.shared
+        if let screen = model.callScreen, model.calls.cid(for: screen.uuid) == cid {
+            if screen.state == "ended" {
+                finishIncomingCallExpectation()
+            } else if screen.state == "ringing", screen.incoming, showIncomingCallScreen(cid) {
+                clearIncomingCallExpectation()
+            }
+        }
+        guard expectedIncomingCid == cid else { return }
+
+        incomingCallExpiry = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.incomingCallWindow))
+            guard let self, !Task.isCancelled, self.expectedIncomingCid == cid else { return }
+            self.finishIncomingCallExpectation()
+        }
     }
 
     /// A number to call that came from outside the app, waiting for the owner's tap ("Call …?").
@@ -70,6 +146,16 @@ final class Router {
     /// can open these, so they never dial or pair by themselves: the owner confirms.
     func open(url: URL) {
         if url.scheme?.lowercased() == "tether", url.host?.lowercased() == "open" { return }
+        if url.scheme?.lowercased() == "tether", url.host?.lowercased() == "messages" {
+            tab = .messages
+            return
+        }
+        if url.scheme?.lowercased() == "tether", url.host?.lowercased() == "call" {
+            let cids = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "cid" } ?? []
+            guard cids.count == 1, let cid = cids[0].value, !cid.isEmpty, cid.count <= 128 else { return }
+            expectIncomingCall(cid)
+            return
+        }
         if PairingCode.isPairLink(url.absoluteString) {
             tab = .link
             // Never log the link: it holds the pairing token.

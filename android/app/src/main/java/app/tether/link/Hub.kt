@@ -41,6 +41,7 @@ import app.tether.telecom.CallRegistry
 import app.tether.helper.CallAudio
 import app.tether.helper.LocalMutes
 import app.tether.helper.MicPath
+import app.tether.relay.RelayCallPushCancellation
 import app.tether.relay.RelayCallPushTracker
 import app.tether.relay.RelayPush
 import app.tether.relay.RelayTransport
@@ -118,8 +119,14 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     fun callClientName(): String? = audio.announcedOwner()?.name
     private val radioPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val endedSent = ConcurrentHashMap<String, Long>()
-    private val relayCallPushTracker = RelayCallPushTracker()
-    private val relayPushes = Executors.newSingleThreadExecutor { r -> Thread(r, "relay-push") }
+    private val relayPushes = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "relay-push") }
+    private val relayCallPushTracker = RelayCallPushTracker(
+        scheduler = { delayMs, task ->
+            val future = relayPushes.schedule({ task() }, delayMs, TimeUnit.MILLISECONDS)
+            RelayCallPushCancellation { future.cancel(false) }
+        },
+        onFailure = { failure -> Log.e(TAG, "relay push failed (${failure.javaClass.simpleName})") },
+    )
     private val unreadPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var lastUnread = ""
     /** Slow helper work (network switches up to ~50 s, self-test up to 40 s) runs here, not on the hub thread
@@ -998,18 +1005,18 @@ class Hub(private val app: TetherApp) : ConnectionListener {
                     if (relayRing) {
                         relayCallPushTracker.ringing(
                             cid = info.cid,
-                            request = { onResult ->
+                            request = { number, onResult ->
                                 app.relay.pushLazy(
-                                    json = { RelayPush.ring(relaySimLabel(info)) },
+                                    json = { RelayPush.ring(relaySimLabel(info), info.cid) },
                                     force = conns.none { it.isUp && it.transport is RelayTransport },
-                                    nid = "call-${info.cid}",
+                                    nid = RelayCallPushTracker.notificationId(info.cid, number),
                                     onResult = { sent, _ -> onResult(sent) },
                                 )
                             },
                             clear = { nid -> app.relay.pushDelete(nid) },
                         )
                     } else if (info.state != "ringing") {
-                        relayCallPushTracker.finished(info.cid) { nid -> app.relay.pushDelete(nid) }
+                        relayCallPushTracker.finished(info.cid)
                     }
                 }.onFailure { failure ->
                     Log.e(TAG, "relay push failed (${failure.javaClass.simpleName})")

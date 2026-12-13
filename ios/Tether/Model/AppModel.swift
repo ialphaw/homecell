@@ -1173,6 +1173,7 @@ final class AppModel {
         extensionPort.inCall = !activeCalls.isEmpty
         if activeCalls.isEmpty { rtcAudioPath.stop() }
         calls.handle(c)
+        Router.shared.callUpdated(c)
         remoteCalls = calls.remote.values.sorted { $0.cid < $1.cid }
         #if DEBUG
         debugAutoAnswer(c)
