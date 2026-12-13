@@ -5,8 +5,12 @@ import SwiftUI
 struct AppleContactEditor: UIViewControllerRepresentable {
     @Environment(\.dismiss) private var dismiss
     let identifier: String?
+    let initialPhoneNumber: String?
 
-    init(identifier: String?) { self.identifier = identifier }
+    init(identifier: String?, initialPhoneNumber: String? = nil) {
+        self.identifier = identifier
+        self.initialPhoneNumber = initialPhoneNumber
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(dismiss: dismiss) }
 
@@ -31,7 +35,13 @@ struct AppleContactEditor: UIViewControllerRepresentable {
                 root = unavailable
             }
         } else {
-            let editor = CNContactViewController(forNewContact: nil)
+            let contact = CNMutableContact()
+            if let initialPhoneNumber, !initialPhoneNumber.isEmpty {
+                contact.phoneNumbers = [
+                    CNLabeledValue(label: CNLabelPhoneNumberMain, value: CNPhoneNumber(stringValue: initialPhoneNumber))
+                ]
+            }
+            let editor = CNContactViewController(forNewContact: contact)
             editor.delegate = context.coordinator
             root = editor
         }

@@ -77,3 +77,12 @@
 "Call audio depends on Android setup." = "Call audio depends on Android setup.";
 "Choose which SIM places calls." = "Choose which SIM places calls.";
 "Choose which SIM sends texts." = "Choose which SIM sends texts.";
+"Mail" = "Mail";
+"Number Details" = "Number Details";
+"Call History" = "Call History";
+"Incoming Call" = "Incoming Call";
+"Outgoing Call" = "Outgoing Call";
+"Declined Call" = "Declined Call";
+"Blocked Call" = "Blocked Call";
+"Open Contact" = "Open Contact";
+"Create New Contact" = "Create New Contact";

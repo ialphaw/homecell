@@ -141,13 +141,28 @@ private struct PhoneContactEditTarget: Identifiable {
     let id: String
 }
 
+private enum ContactDetailAction: String, Identifiable {
+    case message
+    case call
+
+    var id: String { rawValue }
+    var title: LocalizedStringKey {
+        switch self {
+        case .message: "Message"
+        case .call: "Call"
+        }
+    }
+}
+
 struct ContactDetailView: View {
     @Environment(\.appModel) private var model
+    @Environment(\.openURL) private var openURL
     /// The contact as it was when the row was tapped; the live copy follows edits and re-syncs.
     let original: Contact
     @State private var editing = false
     @State private var phoneContactToEdit: PhoneContactEditTarget?
     @State private var confirmBlock = false
+    @State private var choosingNumberFor: ContactDetailAction?
 
     init(contact: Contact) { original = contact }
     private var contact: Contact { model.contacts.first { $0.id == original.id } ?? original }
@@ -157,28 +172,85 @@ struct ContactDetailView: View {
     @ViewBuilder private var bodyContent: some View {
         List {
             Section {
-                VStack(spacing: 10) {
+                VStack(spacing: 16) {
                     Avatar(name: contact.name, photo: contact.photo, size: 96)
                     Text(contact.name).font(.title2.weight(.semibold))
+                    HStack(spacing: 8) {
+                        Button { start(.message) } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: "message.fill").font(.system(size: 20))
+                                Text("Message").font(.caption2).textCase(.lowercase)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 60)
+                            .foregroundStyle(Color.accentColor)
+                            .background(Color(.secondarySystemGroupedBackground),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Message"))
+                        .disabled(contact.phones.isEmpty)
+
+                        Button { start(.call) } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: "phone.fill").font(.system(size: 20))
+                                Text("Call").font(.caption2).textCase(.lowercase)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 60)
+                            .foregroundStyle(Color.accentColor)
+                            .background(Color(.secondarySystemGroupedBackground),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Call"))
+                        .disabled(contact.phones.isEmpty)
+
+                        if let email = contact.emails.first {
+                            Button { openMail(to: email) } label: {
+                                VStack(spacing: 3) {
+                                    Image(systemName: "envelope.fill").font(.system(size: 20))
+                                    Text("Mail").font(.caption2).textCase(.lowercase)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 60)
+                                .foregroundStyle(Color.accentColor)
+                                .background(Color(.secondarySystemGroupedBackground),
+                                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("Mail"))
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             }
             Section {
                 ForEach(contact.phones, id: \.self) { p in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Group {
-                                if let label = p.label, !label.trimmingCharacters(in: .whitespaces).isEmpty { Text(verbatim: label) }
-                                else { Text(LocalizedStringKey(p.type.capitalized)) }
+                    Button { model.call(p.n, rememberedFor: p.n) } label: {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                phoneLabel(p)
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Text(model.formatted(p.n)).environment(\.layoutDirection, .leftToRight)
                             }
-                            .font(.caption).foregroundStyle(.secondary)
-                            Text(model.formatted(p.n)).environment(\.layoutDirection, .leftToRight)
+                            Spacer(minLength: 0)
                         }
-                        Spacer()
-                        Button { openThread(p.n) } label: { Image(systemName: "message.fill").accessibilityLabel(Text("Message")) }.buttonStyle(.borderless)
-                        Button { model.call(p.n, rememberedFor: p.n) } label: { Image(systemName: "phone.fill").accessibilityLabel(Text("Call")) }
-                            .buttonStyle(.borderless).padding(.leading, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button { model.call(p.n, rememberedFor: p.n) } label: {
+                            Label("Call", systemImage: "phone")
+                        }
+                        Button { openThread(p.n) } label: {
+                            Label("Message", systemImage: "message")
+                        }
+                        Button { UIPasteboard.general.string = p.n } label: {
+                            Label("Copy", systemImage: "doc.on.doc")
+                        }
                     }
                 }
                 ForEach(contact.emails, id: \.self) { e in
@@ -210,6 +282,37 @@ struct ContactDetailView: View {
         } message: {
             Text("You will not receive phone calls or messages from people on the block list.")
         }
+        .sheet(item: $choosingNumberFor) { action in
+            NavigationStack {
+                List {
+                    ForEach(contact.phones, id: \.self) { p in
+                        Button {
+                            choosingNumberFor = nil
+                            perform(action, for: p)
+                        } label: {
+                            HStack(spacing: 8) {
+                                phoneLabel(p).foregroundStyle(.secondary)
+                                Text(model.formatted(p.n)).environment(\.layoutDirection, .leftToRight)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .navigationTitle(action.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { choosingNumberFor = nil }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -237,6 +340,37 @@ struct ContactDetailView: View {
         .sheet(isPresented: $editing) {
             EditContactView(contact: contact).environment(\.appModel, AppModel.shared).environment(\.router, Router.shared)
         }
+    }
+
+    private func start(_ action: ContactDetailAction) {
+        guard let phone = contact.phones.first else { return }
+        guard contact.phones.count > 1 else {
+            perform(action, for: phone)
+            return
+        }
+        choosingNumberFor = action
+    }
+
+    private func perform(_ action: ContactDetailAction, for phone: Phone) {
+        switch action {
+        case .message: openThread(phone.n)
+        case .call: model.call(phone.n, rememberedFor: phone.n)
+        }
+    }
+
+    private func phoneLabel(_ phone: Phone) -> Text {
+        if let label = phone.label, !label.trimmingCharacters(in: .whitespaces).isEmpty {
+            Text(verbatim: label)
+        } else {
+            Text(LocalizedStringKey(phone.type.capitalized))
+        }
+    }
+
+    private func openMail(to address: String) {
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = address
+        if let url = components.url { openURL(url) }
     }
 
     private func openThread(_ number: String) {

@@ -408,3 +408,12 @@
 "Call audio depends on Android setup." = "Arama sesi Android kurulumuna bağlıdır.";
 "Choose which SIM places calls." = "Aramalar için kullanılacak SIM'i seçin.";
 "Choose which SIM sends texts." = "Mesaj gönderecek SIM'i seçin.";
+"Mail" = "E-posta";
+"Number Details" = "Numara Ayrıntıları";
+"Call History" = "Arama Geçmişi";
+"Incoming Call" = "Gelen Arama";
+"Outgoing Call" = "Giden Arama";
+"Declined Call" = "Reddedilen Arama";
+"Blocked Call" = "Engellenen Arama";
+"Open Contact" = "Kişiyi Aç";
+"Create New Contact" = "Yeni Kişi Oluştur";

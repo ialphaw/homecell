@@ -384,6 +384,14 @@ final class AppModel {
 
     func name(for number: String) -> String? { nameIndex[PhoneNumber.matchKey(number)] }
     func photo(for number: String) -> String? { photoIndex[PhoneNumber.matchKey(number)] }
+    /// Finds the contact that owns this number, matched by its normalized phone-number key.
+    func contact(for number: String) -> Contact? {
+        let key = PhoneNumber.matchKey(number)
+        guard !key.isEmpty else { return nil }
+        return contacts.last { contact in
+            contact.phones.contains { PhoneNumber.matchKey($0.n) == key }
+        }
+    }
     /// A contact's name, else the number in a left-to-right isolate (so "+98…" keeps its plus sign in Persian layout).
     func displayName(_ number: String) -> String { name(for: number) ?? (number.isEmpty ? String(localized: "Unknown") : "\u{2066}\(formatted(number))\u{2069}") }
     /// Country national numbers belong to: the default SIM's (from the Android phone), else this iPhone's region.

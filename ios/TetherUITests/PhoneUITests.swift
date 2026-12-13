@@ -44,6 +44,7 @@ final class PhoneUITests: TetherUITestCase {
     func testRecentsClearAsksFirst() {
         launch()
         openTab("Recents")
+        tap(element("recents.edit"))
         tap(element("recents.clear"))
         dismissDialog(button("Clear All Recents"))
         XCTAssertTrue(element("recent.0").exists, "cancelling the question cleared Recents")

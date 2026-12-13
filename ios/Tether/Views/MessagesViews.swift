@@ -316,6 +316,7 @@ struct ThreadView: View {
     @State private var confirmDelete = false
     @State private var confirmBlock = false
     /// Selecting messages (to delete, copy or forward several).
+    @State private var showingAddressDetails = false
     @State private var selecting = false
     @State private var picked: Set<Int64> = []
     /// How many of the newest messages are drawn ([ThreadWindow]); "Show earlier messages" adds more.
@@ -491,10 +492,13 @@ struct ThreadView: View {
                     Text("\(chosen.count) Selected").font(.headline)
                         .accessibilityIdentifier("thread.selectedCount")
                 } else {
-                    VStack(spacing: 1) {
-                        Avatar(name: name, photo: model.photo(for: address), size: 26)
-                        Text(name).font(.caption2).lineLimit(1)
+                    Button { showingAddressDetails = true } label: {
+                        VStack(spacing: 1) {
+                            Avatar(name: name, photo: model.photo(for: address), size: 26)
+                            Text(name).font(.caption2).lineLimit(1)
+                        }
                     }
+                    .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("thread.title")
                 }
@@ -537,6 +541,22 @@ struct ThreadView: View {
                  : LocalizedStringKey("These messages will be deleted from your Android phone and all your devices."))
         }
         .sheet(item: $selectingText) { SelectTextView(text: $0.body) }
+        .sheet(isPresented: $showingAddressDetails) {
+            NavigationStack {
+                Group {
+                    if let contact = model.contact(for: address) {
+                        ContactDetailView(contact: contact)
+                    } else {
+                        NumberDetailsView(number: address)
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { showingAddressDetails = false }
+                    }
+                }
+            }
+        }
         .sheet(item: $forwarding) { draft in
             ComposeView(initialBody: draft.body) { sentTo in
                 forwarding = nil

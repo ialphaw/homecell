@@ -468,3 +468,12 @@
 "Call audio depends on Android setup." = "صدای تماس به تنظیمات اندروید بستگی دارد.";
 "Choose which SIM places calls." = "سیم‌کارت تماس را انتخاب کنید.";
 "Choose which SIM sends texts." = "سیم‌کارت پیامک را انتخاب کنید.";
+"Mail" = "ایمیل";
+"Number Details" = "جزئیات شماره";
+"Call History" = "سابقهٔ تماس‌ها";
+"Incoming Call" = "تماس ورودی";
+"Outgoing Call" = "تماس خروجی";
+"Declined Call" = "تماس ردشده";
+"Blocked Call" = "تماس مسدودشده";
+"Open Contact" = "باز کردن مخاطب";
+"Create New Contact" = "ایجاد مخاطب جدید";
