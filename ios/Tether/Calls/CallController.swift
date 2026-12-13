@@ -217,22 +217,28 @@ final class CallController: NSObject {
         else { routeChanged() }
     }
 
+    /// Serial queue for audio-session route calls: they block for a few hundred ms, which froze the call screen
+    /// (the Speaker button looked slow) when they ran on the main thread.
+    private let routeQueue = DispatchQueue(label: "tether.audio-route", qos: .userInitiated)
+
     /// Moves the call's audio to an option of the audio menu (iPhone, Speaker, a headset or the car).
     func selectRoute(_ id: String) {
         let s = AVAudioSession.sharedInstance()
         let mic = s.availableInputs?.first { $0.portType == .builtInMic }
         let plan = AudioRoutes.plan(for: id, builtInMicUID: mic?.uid)
+        let port = plan.preferredInputUID.flatMap { uid in s.availableInputs?.first { $0.uid == uid } }
         speakerWanted = plan.speakerOverride
         model.callScreen?.speaker = plan.speakerOverride   // at once; the route notification confirms or corrects it
         model.callScreen?.selectedRoute = id
-        do {
-            let port = plan.preferredInputUID.flatMap { uid in s.availableInputs?.first { $0.uid == uid } }
-            if plan.preferredInputUID != nil && port == nil { NSLog("[calls] route %@ no longer available", id) }
-            if !plan.speakerOverride { try s.overrideOutputAudioPort(.none) }
-            try s.setPreferredInput(port)
-            if plan.speakerOverride { try s.overrideOutputAudioPort(.speaker) }
-        } catch { NSLog("[calls] route change failed: %@", "\(error)") }
-        routeChanged()
+        routeQueue.async {
+            do {
+                if plan.preferredInputUID != nil && port == nil { NSLog("[calls] route %@ no longer available", id) }
+                if !plan.speakerOverride { try s.overrideOutputAudioPort(.none) }
+                try s.setPreferredInput(port)
+                if plan.speakerOverride { try s.overrideOutputAudioPort(.speaker) }
+            } catch { NSLog("[calls] route change failed: %@", "\(error)") }
+            DispatchQueue.main.async { MainActor.assumeIsolatedCompat { self.routeChanged() } }
+        }
     }
 
     // MARK: CallKit
@@ -668,7 +674,13 @@ final class CallController: NSObject {
         }
     }
     func answer(_ uuid: UUID) { run(CXAnswerCallAction(call: uuid)) }
-    func setMuted(_ uuid: UUID, _ on: Bool) { run(CXSetMutedCallAction(call: uuid, muted: on)) }
+    func setMuted(_ uuid: UUID, _ on: Bool) {
+        if model.callScreen?.uuid == uuid { model.callScreen?.muted = on }   // at once; CallKit's perform confirms it
+        request(CXSetMutedCallAction(call: uuid, muted: on)) { error in
+            NSLog("[calls] mute failed: %@", "\(error)")
+            self.updateScreen(uuid)   // put the button back to the real state
+        }
+    }
     func setHeld(_ uuid: UUID, _ on: Bool) { run(CXSetHeldCallAction(call: uuid, onHold: on)) }
     func dtmf(_ uuid: UUID, _ digit: String) { run(CXPlayDTMFCallAction(call: uuid, digits: digit, type: .singleTone)) }
 

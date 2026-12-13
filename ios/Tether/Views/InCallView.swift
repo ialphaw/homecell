@@ -21,8 +21,10 @@ struct InCallView: View {
             ZStack {
                 background(call)
                 VStack(spacing: 0) {
+                    topBar(call)
+                        .padding(.top, 6)
                     header(call)
-                        .padding(.top, 60)
+                        .padding(.top, 28)
                     Spacer()
                     if call.state == "ended" {
                         EmptyView()
@@ -42,6 +44,10 @@ struct InCallView: View {
             }
             .foregroundStyle(.white)
             .preferredColorScheme(.dark)
+            // Swipe down anywhere to put the call screen away (the call keeps running).
+            .gesture(DragGesture(minimumDistance: 30).onEnded { g in
+                if g.translation.height > 120 && abs(g.translation.width) < g.translation.height { hide() }
+            })
             .animation(.easeInOut(duration: 0.2), value: keypad)
             .onChangeCompat(of: call.uuid) { _ in keypad = false; typed = "" }
         }
@@ -71,20 +77,32 @@ struct InCallView: View {
         return UIImage(data: data)
     }
 
+    private func hide() { model.showCallScreen = false; model.callScreenDismissed = true }
+
+    /// Top row, just under the status bar: hide (left) and the call's SIM (right), both as glass.
+    private func topBar(_ call: CallScreen) -> some View {
+        HStack {
+            Button(action: hide) {
+                Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+                    .callGlass(in: Circle())
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(Text("Hide call screen"))
+            .accessibilityIdentifier("incall.hide")
+            Spacer()
+            if let sim = model.simName(call.sub) {
+                Label(sim, systemImage: "simcard")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .callGlass(in: Capsule())
+            }
+        }
+    }
+
     private func header(_ call: CallScreen) -> some View {
         VStack(spacing: 8) {
-            HStack {
-                Button { model.showCallScreen = false; model.callScreenDismissed = true } label: {
-                    Image(systemName: "chevron.down").font(.system(size: 18, weight: .semibold))
-                        .frame(width: 36, height: 36).background(.white.opacity(0.12), in: Circle())
-                }
-                .accessibilityLabel(Text("Hide call screen"))
-                .accessibilityIdentifier("incall.hide")
-                Spacer()
-                if let sim = model.simName(call.sub) {
-                    Label(sim, systemImage: "simcard").font(.footnote.weight(.medium)).opacity(0.7)
-                }
-            }
             if !keypad || call.state == "ended" {
                 Avatar(name: displayName(call), photo: model.photo(for: call.number), size: 112)
                     .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
@@ -280,6 +298,7 @@ struct AudioRouteMenu: View {
 
     var body: some View {
         let onAccessory = !call.route.isBuiltIn
+        let on = onAccessory || call.speaker
         Menu {
             Picker("Audio", selection: Binding(
                 get: { call.selectedRoute },
@@ -293,16 +312,13 @@ struct AudioRouteMenu: View {
             }
         } label: {
             VStack(spacing: 8) {
-                Image(systemName: Self.icon(call.route == .receiver ? .speaker : call.route))
-                    .font(.system(size: 28, weight: .regular))
-                    .frame(width: 78, height: 78)
-                    .foregroundStyle(onAccessory || call.speaker ? Color.black : Color.white)
-                    .background(onAccessory || call.speaker ? Color.white : Color.white.opacity(0.16), in: Circle())
+                RoundFace(icon: Self.icon(call.route == .receiver ? .speaker : call.route), on: on)
                 Text("Audio").font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale())
         .opacity(enabled ? 1 : 0.45)
+        .selectionHaptic(trigger: call.selectedRoute)
         .accessibilityLabel(Text("Audio"))
     }
 }
@@ -317,17 +333,67 @@ struct RoundControl: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 28, weight: .regular))
-                    .frame(width: 78, height: 78)
-                    .foregroundStyle(on ? Color.black : Color.white)
-                    .background(on ? Color.white : Color.white.opacity(0.16), in: Circle())
+                RoundFace(icon: icon, on: on)
                 Text(label).font(.system(size: 13, weight: .medium))
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale())
         .opacity(enabled ? 1 : 0.45)
+        .selectionHaptic(trigger: on)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// The circle of a call control: glass when off, solid white with a black symbol when on (as in the Phone app).
+struct RoundFace: View {
+    let icon: String
+    let on: Bool
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: 28, weight: .regular))
+            .symbolReplaceTransition()
+            .foregroundStyle(on ? Color.black : Color.white)
+            .frame(width: 78, height: 78)
+            .background {
+                if on { Circle().fill(.white).transition(.scale(scale: 0.85).combined(with: .opacity)) }
+            }
+            .callGlass(in: Circle(), visible: !on)
+            .contentShape(Circle())
+            .animation(.snappy(duration: 0.12), value: on)
+    }
+}
+
+/// Shrinks and dims while pressed, so a tap shows at once even before the call state changes.
+struct PressScale: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .brightness(configuration.isPressed ? 0.08 : 0)
+            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// A light tick when a call control changes state (iOS 17+).
+    @ViewBuilder func selectionHaptic<T: Equatable>(trigger: T) -> some View {
+        if #available(iOS 17.0, *) { self.sensoryFeedback(.selection, trigger: trigger) } else { self }
+    }
+
+    /// Morphs one SF Symbol into the next (speaker.wave.2 → wave.3, mic → mic.slash) on iOS 17+.
+    @ViewBuilder func symbolReplaceTransition() -> some View {
+        if #available(iOS 17.0, *) { self.contentTransition(.symbolEffect(.replace)) } else { self }
+    }
+
+    /// Liquid Glass on iOS 26, a translucent white fill before it.
+    @ViewBuilder func callGlass<S: Shape>(in shape: S, visible: Bool = true) -> some View {
+        if !visible {
+            self
+        } else if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(.white.opacity(0.16), in: shape)
+        }
     }
 }
 
@@ -343,8 +409,9 @@ struct CallButton: View {
                 .foregroundStyle(.white)
                 .frame(width: 78, height: 78)
                 .background(color, in: Circle())
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale())
         .accessibilityLabel(Text(icon.contains("down") ? "End" : icon.contains("xmark") ? "Decline" : "Answer"))
     }
 }
@@ -374,9 +441,10 @@ struct KeypadPad: View {
                                 if !k.1.isEmpty { Text(k.1).font(.system(size: 10, weight: .semibold)).opacity(0.7) }
                             }
                             .frame(width: 78, height: 78)
-                            .background(Color.white.opacity(0.16), in: Circle())
+                            .contentShape(Circle())
+                            .callGlass(in: Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressScale())
                         .accessibilityIdentifier("dtmf.\(k.0)")
                     }
                 }
