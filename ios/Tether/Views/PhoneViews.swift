@@ -182,10 +182,7 @@ struct KeypadView: View {
                     HStack(spacing: 26) {
                         ForEach(keys[r], id: \.0) { k in
                             Button { if k.0 == "0" && longPressedZero { longPressedZero = false } else { longPressedZero = false; number.append(k.0) } } label: {
-                                VStack(spacing: 0) {
-                                    Text(k.0).font(.system(size: 32, weight: .regular, design: .rounded))
-                                    Text(k.1).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-                                }
+                                KeypadKeyLabel(digit: k.0, letters: k.1)
                                 .frame(width: 78, height: 78)
                                 .background(Color(.secondarySystemBackground), in: Circle())
                             }
@@ -230,8 +227,30 @@ struct KeypadView: View {
             takeRouted()
         }
         .onChangeCompat(of: router.keypadNumber) { _ in takeRouted() }
-            .toolbar(.hidden, for: .navigationBar)
+            // No title, but the bar stays so the link status capsule shows here as on the other tabs.
+            .navigationBarTitleDisplayMode(.inline)
             .linkStatus()
+        }
+    }
+
+    /// One key: every digit sits on the same line, letters or not ("1" used to sit lower than "2" and "3"), and
+    /// "*" / "#" are centred in their circles, as in the Phone app.
+    private struct KeypadKeyLabel: View {
+        let digit: String
+        let letters: String
+
+        var body: some View {
+            ZStack {
+                Text(digit)
+                    .font(.system(size: digit == "*" ? 40 : 32, weight: .regular, design: .rounded))
+                    .offset(y: digit == "*" ? 4 : (digit == "#" ? 0 : -6))
+                if !letters.isEmpty {
+                    Text(letters)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .offset(y: 18)
+                }
+            }
         }
     }
 
