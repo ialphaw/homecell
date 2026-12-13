@@ -1,4 +1,3 @@
-import Perception
 import SwiftUI
 @_spi(TetherApp) import TetherCore
 
@@ -14,7 +13,7 @@ struct InCallView: View {
     #endif
     @State private var typed = ""
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         if let call = model.callScreen {
@@ -458,7 +457,7 @@ struct KeypadPad: View {
 struct ReturnToCallBanner: View {
     @Environment(\.appModel) private var model
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         if let call = model.callScreen, !model.showCallScreen, call.state != "ended" {

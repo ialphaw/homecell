@@ -1,4 +1,3 @@
-import Perception
 import SwiftUI
 import TetherCore
 
@@ -8,7 +7,7 @@ struct CallSimSection: View {
     @AppStorage(CallSimSetting.key) private var stored = CallSimSetting.phoneDefault.stored
     let sims: [SimInfo]
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         if sims.count > 1 {
@@ -43,21 +42,19 @@ struct CallSimQuestion: ViewModifier {
     @Environment(\.router) private var router
 
     func body(content: Content) -> some View {
-        WithPerceptionTracking {
-            let req = router.simRequest
-            content.confirmationDialog(
-                req.map { String(localized: "Call \(model.name(for: $0.number) ?? model.formatted($0.number))") } ?? "",
-                isPresented: Binding(get: { req != nil }, set: { if !$0 { router.simRequest = nil } }),
-                titleVisibility: .visible, presenting: req
-            ) { r in
-                ForEach(model.sims) { sim in
-                    Button(model.simLabel(sim)) { model.dial(r.number, sub: sim.sub) }
-                        .accessibilityIdentifier("callSim.\(sim.slot)")
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("Choose the SIM for this call.")
+        let req = router.simRequest
+        content.confirmationDialog(
+            req.map { String(localized: "Call \(model.name(for: $0.number) ?? model.formatted($0.number))") } ?? "",
+            isPresented: Binding(get: { req != nil }, set: { if !$0 { router.simRequest = nil } }),
+            titleVisibility: .visible, presenting: req
+        ) { r in
+            ForEach(model.sims) { sim in
+                Button(model.simLabel(sim)) { model.dial(r.number, sub: sim.sub) }
+                    .accessibilityIdentifier("callSim.\(sim.slot)")
             }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Choose the SIM for this call.")
         }
     }
 }

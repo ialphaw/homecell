@@ -1,6 +1,5 @@
 import Contacts
 import ContactsUI
-import Perception
 import SwiftUI
 import TetherCore
 
@@ -20,7 +19,7 @@ struct ContactImportView: View {
     @State private var limited = false
     @State private var pickingMore = false
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         let run = model.contactImport
@@ -161,7 +160,7 @@ struct ContactImportView: View {
 
     private func show(_ readable: [ImportContact]) {
         let usable = readable.filter { !$0.phones.isEmpty || !$0.emails.isEmpty }
-        candidates = ContactImport.new(usable, existing: model.data.contacts)
+        candidates = ContactImport.new(usable, existing: model.androidContacts)
         duplicates = usable.count - candidates.count
         chosen = Set(candidates.map(\.id))
         phase = .ready

@@ -1,4 +1,3 @@
-import Perception
 import SwiftUI
 import TetherCore
 
@@ -77,7 +76,7 @@ struct MessagesView: View {
         Button(role: .destructive) { deleting = c } label: { Label("Delete", systemImage: "trash") }
     }
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack(path: $path) {
@@ -261,7 +260,7 @@ struct MessagesView: View {
     private var searchHits: [Sms] {
         let q = search.lowercased()
         _ = q
-        return model.data.sms.filter { SearchText.matches(search, names: [$0.body, model.name(for: $0.addr) ?? ""], numbers: [$0.addr]) }
+        return model.allSms.filter { SearchText.matches(search, names: [$0.body, model.name(for: $0.addr) ?? ""], numbers: [$0.addr]) }
             .sorted { $0.date > $1.date }.prefix(200).map { $0 }
     }
 }
@@ -270,7 +269,7 @@ struct ConversationRow: View {
     @Environment(\.appModel) private var model
     let conversation: Conversation
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         HStack(spacing: 10) {
@@ -387,7 +386,7 @@ struct ThreadView: View {
         finishSelecting()
     }
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         let msgs = model.messages(thread: thread)
@@ -705,7 +704,7 @@ struct Bubble: View {
         withAnimation { reactionBar = false }
     }
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         let mine = !message.incoming
@@ -973,7 +972,7 @@ struct ComposeView: View {
     private enum Field { case to, message }
     @FocusState private var field: Field?
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
@@ -1058,7 +1057,7 @@ struct ThreadComposer: View {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.linkState.isConnected && !address.isEmpty
     }
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     private var bodyContent: some View {
         HStack(alignment: .bottom, spacing: 8) {

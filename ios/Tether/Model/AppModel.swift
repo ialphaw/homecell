@@ -1,5 +1,5 @@
 import Foundation
-import Perception
+import Observation
 import TetherCore
 
 struct Conversation: Identifiable, Hashable {
@@ -8,6 +8,38 @@ struct Conversation: Identifiable, Hashable {
     let address: String
     let last: Sms
     let unread: Int
+}
+
+struct RecentCallsGroup: Identifiable {
+    var calls: [CallEntry]
+    var id: Int64 { calls[0].id }
+    var newest: CallEntry { calls[0] }
+    var number: String { newest.num }
+    var isMissed: Bool { Self.isMissed(newest.type) }
+
+    static func group(_ entries: [CallEntry]) -> [RecentCallsGroup] {
+        var groups: [RecentCallsGroup] = []
+        for entry in entries {
+            if !groups.isEmpty, groups[groups.count - 1].canAppend(entry) {
+                groups[groups.count - 1].calls.append(entry)
+            } else {
+                groups.append(RecentCallsGroup(calls: [entry]))
+            }
+        }
+        return groups
+    }
+
+    private func canAppend(_ entry: CallEntry) -> Bool {
+        guard let previous = calls.last else { return false }
+        let key = PhoneNumber.matchKey(number)
+        guard !key.isEmpty, key == PhoneNumber.matchKey(entry.num),
+              Self.isMissed(previous.type) == Self.isMissed(entry.type) else { return false }
+        let previousDate = Date(timeIntervalSince1970: Double(previous.date) / 1000)
+        let entryDate = Date(timeIntervalSince1970: Double(entry.date) / 1000)
+        return Calendar.current.isDate(previousDate, inSameDayAs: entryDate)
+    }
+
+    private static func isMissed(_ type: Int) -> Bool { type == 3 || type == 5 }
 }
 
 struct SyncBodyV1: Encodable {
@@ -44,7 +76,7 @@ enum ContactsSource: String {
 }
 
 /// The app's state and the glue between the BLE link, CallKit, audio and the UI.
-@MainActor @Perceptible
+@MainActor @Observable
 final class AppModel {
     static let shared = AppModel()
 
@@ -82,23 +114,23 @@ final class AppModel {
         guard !runningTests && !demoMode else { return true }
         return AppPreferences.webrtcCallAudio
     }
-    @PerceptionIgnored let link: TetherLink
-    @PerceptionIgnored let routeTest: RouteTestRunner
-    @PerceptionIgnored lazy var rtcAudioPath = RtcAudioPath(link: link) { [weak self] in self?.identity.relay }
+    @ObservationIgnored let link: TetherLink
+    @ObservationIgnored let routeTest: RouteTestRunner
+    @ObservationIgnored lazy var rtcAudioPath = RtcAudioPath(link: link) { [weak self] in self?.identity.relay }
     /// The Android phone's contacts in this iPhone's Contacts (Link › Numbers in other apps; off by default).
-    @PerceptionIgnored lazy var contactsMirror: ContactsMirror = {
+    @ObservationIgnored lazy var contactsMirror: ContactsMirror = {
         let m = ContactsMirror()
         m.onStatus = { [weak self] in self?.contactsMirrorStatus = self?.contactsMirror.status }
         return m
     }()
     var contactsMirrorStatus: String?
-    @PerceptionIgnored private let store = SnapshotStore()
+    @ObservationIgnored private let store = SnapshotStore()
     /// Extensions (protocol §7, docs/EXTENDING.md): registered in `registerExtensions`; messages reach them only from
     /// the fallback of `received`, after every core type.
-    @PerceptionIgnored let extensions = ExtensionRegistry(log: { LinkJournal.shared.add("ext: \($0)") })
-    @PerceptionIgnored let extensionPort: LinkExtensionPort
-    @PerceptionIgnored let echo = EchoExtension()
-    @PerceptionIgnored let relayExtension = RelayExtension()
+    @ObservationIgnored let extensions = ExtensionRegistry(log: { LinkJournal.shared.add("ext: \($0)") })
+    @ObservationIgnored let extensionPort: LinkExtensionPort
+    @ObservationIgnored let echo = EchoExtension()
+    @ObservationIgnored let relayExtension = RelayExtension()
     /// Bark setup values are persisted by the identity store; results stay in observable app state for the Link tab.
     var barkDeviceKey = ""
     var barkEncryptionKey = ""
@@ -108,12 +140,27 @@ final class AppModel {
     var relayTestResult: RelayExtension.TestPushResult?
     /// The last result of the Debug developer row's echo test (Link tab).
     var extensionLine: String?
-    @PerceptionIgnored lazy var calls = CallController(model: self)
-    @PerceptionIgnored lazy var audio = CallAudio(model: self, link: link, rtcAudioPath: rtcAudioPath)
+    @ObservationIgnored lazy var calls = CallController(model: self)
+    @ObservationIgnored lazy var audio = CallAudio(model: self, link: link, rtcAudioPath: rtcAudioPath)
 
     private(set) var linkState: TetherLink.State = .unpaired
     var relaySocketConnected = false
-    private(set) var data: Snapshot
+    @ObservationIgnored private(set) var data: Snapshot {
+        didSet { updateObservedSlices(from: oldValue) }
+    }
+    private(set) var allSms: [Sms] = []
+    private(set) var messagesByThread: [Int64: [Sms]] = [:]
+    private(set) var conversations: [Conversation] = []
+    private(set) var unreadTotal = 0
+    private(set) var recents: [CallEntry] = []
+    private(set) var groupedRecents: [RecentCallsGroup] = []
+    private(set) var missedCount = 0
+    private(set) var androidContacts: [Contact] = []
+    private(set) var status: StatusBody?
+    private(set) var lists = BlockLists()
+    private(set) var drafts: [String: String] = [:]
+    private(set) var readUpTo: [Int64: Int64] = [:]
+    private(set) var storedFirstCallChecks = 0
     private var storedContactsSource: ContactsSource = AppModel.initialContactsSource
     var contactsSource: ContactsSource {
         get { Self.runningTests || Self.demoMode ? .android : storedContactsSource }
@@ -137,17 +184,18 @@ final class AppModel {
         }
     }
     private(set) var phoneContacts = PhoneContacts()
-    var contacts: [Contact] { contactsSource == .iphone ? phoneContacts.list : data.contacts }
+    var contacts: [Contact] { contactsSource == .iphone ? phoneContacts.list : androidContacts }
     var phoneContactsAccess: PhoneContacts.Access {
         Self.runningTests || Self.demoMode ? .unknown : phoneContacts.access
     }
     var useAndroidNames: Bool { contactsSource == .android }
-    var status: StatusBody? { data.lastStatus }
     private var hasLiveStatus = false
     var liveStatus: StatusBody? { hasLiveStatus || Self.demoLinked ? status : nil }
     var firstCallChecks: Int {
-        get { data.firstCallChecks ?? 0 }
+        get { storedFirstCallChecks }
         set {
+            guard storedFirstCallChecks != newValue else { return }
+            storedFirstCallChecks = newValue
             data.firstCallChecks = newValue
             persist()
         }
@@ -155,7 +203,7 @@ final class AppModel {
     var lastError: String?
     /// Short confirmation ("Copied") shown for a moment at the bottom.
     var notice: String?
-    @PerceptionIgnored private var noticeTask: Task<Void, Never>?
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
     func flash(_ text: String) {
         notice = text
         noticeTask?.cancel()
@@ -168,9 +216,9 @@ final class AppModel {
     var selftest: SelftestResult?
     /// Importing iPhone contacts into the Android phone (Contacts › Import from iPhone); nil when none is shown.
     private(set) var contactImport: ContactImportRun?
-    @PerceptionIgnored private var importTimeout: Task<Void, Never>?
+    @ObservationIgnored private var importTimeout: Task<Void, Never>?
     /// Conversations read while the link was down: thread → newest id read, sent on reconnect.
-    @PerceptionIgnored private var pendingRead: [Int64: Int64] = [:]
+    @ObservationIgnored private var pendingRead: [Int64: Int64] = [:]
     /// Mobile data / hotspot / Bluetooth tethering on the Android phone; nil until first asked.
     var net: NetState?
     /// The switch that was just flipped and has not been confirmed yet ("data", "hotspot", "bt").
@@ -203,7 +251,7 @@ final class AppModel {
     }
     #if DEBUG
     /// Calls the -TetherAutoHangup debug option already scheduled to end.
-    @PerceptionIgnored var autoHangupArmed = Set<String>()
+    @ObservationIgnored var autoHangupArmed = Set<String>()
     #endif
     var activeCalls: [String: CallInfo] = [:]
     /// The in-app call screen (CallKit shows system UI only for incoming calls).
@@ -242,6 +290,7 @@ final class AppModel {
         link.setForeground(appActive)
         link.log = { msg in NSLog("[link] %@", msg); LinkJournal.shared.add(msg) }
         if contactsSource == .iphone { disableContactsMirrorIfNeeded() }
+        initializeObservedSlices()
         rebuildIndex()
         registerExtensions()
         if contactsSource == .iphone { requestPhoneContactsAccess() }
@@ -360,26 +409,89 @@ final class AppModel {
 
     // MARK: derived data
 
-    var conversations: [Conversation] {
-        var byThread: [Int64: [Sms]] = [:]
-        for m in data.sms { byThread[m.thread, default: []].append(m) }
-        return byThread.compactMap { thread, msgs in
-            guard let last = msgs.max(by: { $0.date < $1.date }) else { return nil }
-            let seen = data.readUpTo[thread] ?? 0
-            let unread = msgs.filter { $0.incoming && !$0.read && $0.id > seen }.count
-            return Conversation(thread: thread, address: last.addr, last: last, unread: unread)
-        }.sorted { $0.last.date > $1.last.date }
+    private func initializeObservedSlices() {
+        allSms = data.sms
+        recents = data.recents
+        androidContacts = data.contacts
+        status = data.lastStatus
+        lists = data.lists ?? BlockLists()
+        drafts = data.drafts
+        readUpTo = data.readUpTo
+        storedFirstCallChecks = data.firstCallChecks ?? 0
+        messagesByThread = Self.groupedMessages(allSms)
+        groupedRecents = RecentCallsGroup.group(recents)
+        rebuildConversations()
+        rebuildMissedCount()
     }
 
-    var unreadTotal: Int { conversations.reduce(0) { $0 + $1.unread } }
+    private func updateObservedSlices(from oldValue: Snapshot) {
+        let smsChanged = data.sms != oldValue.sms
+        let readStateChanged = data.readUpTo != oldValue.readUpTo
+        let recentsChanged = data.recents != oldValue.recents
+        let contactsChanged = data.contacts != oldValue.contacts
+        let statusChanged = data.lastStatus != oldValue.lastStatus
+        let newLists = data.lists ?? BlockLists()
+        let listsChanged = newLists != (oldValue.lists ?? BlockLists())
+        let draftsChanged = data.drafts != oldValue.drafts
+        let firstCallChecksChanged = data.firstCallChecks != oldValue.firstCallChecks
+
+        if smsChanged {
+            allSms = data.sms
+            messagesByThread = Self.groupedMessages(allSms)
+        }
+        if recentsChanged {
+            recents = data.recents
+            groupedRecents = RecentCallsGroup.group(recents)
+        }
+        if contactsChanged { androidContacts = data.contacts }
+        if statusChanged { status = data.lastStatus }
+        if listsChanged { lists = newLists }
+        if draftsChanged { drafts = data.drafts }
+        if readStateChanged { readUpTo = data.readUpTo }
+        if firstCallChecksChanged {
+            let checks = data.firstCallChecks ?? 0
+            if checks != storedFirstCallChecks { storedFirstCallChecks = checks }
+        }
+
+        if smsChanged || readStateChanged { rebuildConversations() }
+        if recentsChanged || listsChanged || data.recentsSeenUpTo != oldValue.recentsSeenUpTo {
+            rebuildMissedCount()
+        }
+    }
+
+    private func rebuildConversations() {
+        var byThread: [Int64: [Sms]] = [:]
+        for message in allSms { byThread[message.thread, default: []].append(message) }
+        let updated = byThread.compactMap { thread, messages -> Conversation? in
+            guard let last = messages.max(by: { $0.date < $1.date }) else { return nil }
+            let seen = readUpTo[thread] ?? 0
+            let unread = messages.filter { $0.incoming && !$0.read && $0.id > seen }.count
+            return Conversation(thread: thread, address: last.addr, last: last, unread: unread)
+        }.sorted { $0.last.date > $1.last.date }
+        if conversations != updated { conversations = updated }
+        let total = updated.reduce(0) { $0 + $1.unread }
+        if unreadTotal != total { unreadTotal = total }
+    }
+
+    private func rebuildMissedCount() {
+        let seen = data.recentsSeenUpTo ?? (recents.map(\.id).max() ?? 0)
+        let count = recents.filter { $0.type == 3 && $0.id > seen && !isBlocked($0.num) }.count
+        if missedCount != count { missedCount = count }
+    }
+
+    private static func groupedMessages(_ messages: [Sms]) -> [Int64: [Sms]] {
+        Dictionary(grouping: messages, by: \.thread).mapValues {
+            $0.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+        }
+    }
 
     func messages(thread: Int64) -> [Sms] {
-        data.sms.filter { $0.thread == thread }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+        messagesByThread[thread] ?? []
     }
 
     func thread(for address: String) -> Int64? {
         let key = PhoneNumber.matchKey(address)
-        return data.sms.last(where: { PhoneNumber.matchKey($0.addr) == key })?.thread
+        return allSms.last(where: { PhoneNumber.matchKey($0.addr) == key })?.thread
     }
 
     func name(for number: String) -> String? { nameIndex[PhoneNumber.matchKey(number)] }
@@ -406,11 +518,6 @@ final class AppModel {
 
     /// Missed calls newer than the last time Recents was looked at (a call the user declined is not missed;
     /// blocked numbers never count).
-    var missedCount: Int {
-        let seen = data.recentsSeenUpTo ?? (data.recents.map(\.id).max() ?? 0)
-        return data.recents.filter { $0.type == 3 && $0.id > seen && !isBlocked($0.num) }.count
-    }
-
     func markRecentsSeen() {
         // Nothing to mark before the first calls arrive (a 0 here would defeat the first-sync marker).
         guard !data.recents.isEmpty else { return }
@@ -455,7 +562,7 @@ final class AppModel {
 
     // MARK: delete, mute, block (the Android phone does it and tells every client)
 
-    var blockLists: BlockLists { data.lists ?? BlockLists() }
+    var blockLists: BlockLists { lists }
     func isMuted(_ thread: Int64) -> Bool { blockLists.muted.contains(thread) }
     func isBlocked(_ number: String) -> Bool { blockLists.isBlocked(number) }
 
@@ -533,7 +640,7 @@ final class AppModel {
         send(MsgType.listsSet, ListsSet(what: "mute", thread: thread, on: on), expectReply: true)
     }
 
-    func draft(for address: String) -> String { data.drafts[PhoneNumber.matchKey(address)] ?? "" }
+    func draft(for address: String) -> String { drafts[PhoneNumber.matchKey(address)] ?? "" }
     func setDraft(_ text: String, for address: String) {
         data.drafts[PhoneNumber.matchKey(address)] = text.isEmpty ? nil : text
         persist()
@@ -553,7 +660,7 @@ final class AppModel {
 
     private func rebuildIndex() {
         if !AppModel.runningTests && !AppModel.demoMode && contactsSource == .android {
-            contactsMirror.contactsChanged(data.contacts)
+            contactsMirror.contactsChanged(androidContacts)
         }
         let idx = ContactIndex.build(contacts)
         nameIndex = idx.names
@@ -590,7 +697,7 @@ final class AppModel {
     }
 
     /// Unit tests only: sees each message `send` hands to the link (type, body, expects a reply, request id).
-    @PerceptionIgnored var sentForTests: ((String, any Encodable, Bool, Int) -> Void)?
+    @ObservationIgnored var sentForTests: ((String, any Encodable, Bool, Int) -> Void)?
 
     private func persist() { if !AppModel.demoMode && !AppModel.runningTests { store.save(data) } }
     /// Saved at once (the outbox of a text sent from a notification must survive the app being suspended).
@@ -634,7 +741,7 @@ final class AppModel {
     }
 
     /// True while an incremental sync runs: new incoming texts in it were missed while out of reach.
-    @PerceptionIgnored private var incrementalSync = false
+    @ObservationIgnored private var incrementalSync = false
 
     func requestSync(full: Bool = false) {
         guard linkState.isConnected else { return }
@@ -1171,10 +1278,10 @@ final class AppModel {
         }
     }
 
-    @PerceptionIgnored private var contactsPageStart = true
+    @ObservationIgnored private var contactsPageStart = true
     /// sync.ids pages collected until the last one (ranges stay sorted: pages come in order).
-    @PerceptionIgnored private var pendingIds = SyncIds(sms: [], calls: [])
-    @PerceptionIgnored private var incomingContacts: [Contact] = []
+    @ObservationIgnored private var pendingIds = SyncIds(sms: [], calls: [])
+    @ObservationIgnored private var incomingContacts: [Contact] = []
 
     private func updateCall(_ c: CallInfo) {
         if c.isEnded { activeCalls[c.cid] = nil } else { activeCalls[c.cid] = c }
@@ -1194,7 +1301,7 @@ final class AppModel {
     var callScreenDismissed = false
 
     /// id → position in `data.sms`, so a sync page is merged in O(page) rather than O(all messages).
-    @PerceptionIgnored private var smsIndex: [Int64: Int] = [:]
+    @ObservationIgnored private var smsIndex: [Int64: Int] = [:]
 
     /// `remember`: a text from the other side makes the SIM it came in on that conversation's SIM, so the reply goes
     /// out on it (a live text, or one that arrived while the link was down; not a first sync's history, whose

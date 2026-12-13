@@ -1,13 +1,13 @@
 import Contacts
 import Foundation
-import Perception
+import Observation
 import TetherCore
 
 private final class ContactStoreBox: @unchecked Sendable {
     let value = CNContactStore()
 }
 
-@MainActor @Perceptible
+@MainActor @Observable
 final class PhoneContacts {
     enum Access: Equatable {
         case unknown, granted, denied
@@ -19,13 +19,13 @@ final class PhoneContacts {
     private(set) var identifiers: [Int64: String] = [:]
     private(set) var access: Access = .unknown
 
-    @PerceptionIgnored private var store: ContactStoreBox?
-    @PerceptionIgnored private var changeObserver: NSObjectProtocol?
-    @PerceptionIgnored private var changeReloadTask: Task<Void, Never>?
-    @PerceptionIgnored private var loadGeneration = 0
-    @PerceptionIgnored private var accessRequestPending = false
-    @PerceptionIgnored var onReload: (() -> Void)?
-    @PerceptionIgnored var onContactsChanged: (() -> Void)?
+    @ObservationIgnored private var store: ContactStoreBox?
+    @ObservationIgnored private var changeObserver: NSObjectProtocol?
+    @ObservationIgnored private var changeReloadTask: Task<Void, Never>?
+    @ObservationIgnored private var loadGeneration = 0
+    @ObservationIgnored private var accessRequestPending = false
+    @ObservationIgnored var onReload: (() -> Void)?
+    @ObservationIgnored var onContactsChanged: (() -> Void)?
 
     init() {
         changeObserver = NotificationCenter.default.addObserver(

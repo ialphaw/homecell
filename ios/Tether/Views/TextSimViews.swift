@@ -1,4 +1,3 @@
-import Perception
 import SwiftUI
 import TetherCore
 
@@ -8,7 +7,7 @@ struct TextSimSection: View {
     @AppStorage(TextSim.key) private var stored = TextSim.phoneDefault
     let sims: [SimInfo]
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         if sims.count > 1 {

@@ -1,36 +1,5 @@
-import Perception
 import SwiftUI
 import TetherCore
-
-private struct RecentCallsGroup: Identifiable {
-    var calls: [CallEntry]
-    var id: Int64 { calls[0].id }
-    var newest: CallEntry { calls[0] }
-    var number: String { newest.num }
-    var isMissed: Bool { Self.isMissed(newest.type) }
-
-    static func group(_ entries: [CallEntry]) -> [RecentCallsGroup] {
-        var groups: [RecentCallsGroup] = []
-        for entry in entries {
-            if !groups.isEmpty, groups[groups.count - 1].canAppend(entry) {
-                groups[groups.count - 1].calls.append(entry)
-            } else {
-                groups.append(RecentCallsGroup(calls: [entry]))
-            }
-        }
-        return groups
-    }
-
-    private func canAppend(_ entry: CallEntry) -> Bool {
-        guard let previous = calls.last else { return false }
-        let key = PhoneNumber.matchKey(number)
-        guard !key.isEmpty, key == PhoneNumber.matchKey(entry.num),
-              Self.isMissed(previous.type) == Self.isMissed(entry.type) else { return false }
-        return Calendar.current.isDate(Date(millis: previous.date), inSameDayAs: Date(millis: entry.date))
-    }
-
-    private static func isMissed(_ type: Int) -> Bool { type == 3 || type == 5 }
-}
 
 struct RecentsView: View {
     @Environment(\.appModel) private var model
@@ -68,7 +37,7 @@ struct RecentsView: View {
         withAnimation { editMode = .inactive }
     }
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
@@ -149,13 +118,13 @@ struct RecentsView: View {
             .navigationBarTitleDisplayMode(.large)
             .onAppear { model.markRecentsSeen() }
             // Seen only while the user can see it: a call missed in the background keeps its badge.
-            .onChangeCompat(of: model.data.recents.first?.id) { _ in if Router.shared.tab == .recents && model.appActive { model.markRecentsSeen() } }
+            .onChangeCompat(of: model.recents.first?.id) { _ in if Router.shared.tab == .recents && model.appActive { model.markRecentsSeen() } }
             .onChangeCompat(of: model.appActive) { on in if on && Router.shared.tab == .recents { model.markRecentsSeen() } }
             .overlay {
                 if !search.isEmpty && entries.isEmpty { EmptyStateView(searchText: search) }
             }
             .overlay {
-                if model.data.recents.isEmpty { EmptyStateView("No recent calls", systemImage: "clock") }
+                if model.recents.isEmpty { EmptyStateView("No recent calls", systemImage: "clock") }
             }
             .confirmationDialog(blocking.map { model.displayName($0) } ?? "",
                                 isPresented: Binding(get: { blocking != nil }, set: { if !$0 { blocking = nil } }), titleVisibility: .visible) {
@@ -172,11 +141,11 @@ struct RecentsView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     if selecting {
                         Button("Clear") { clearing = true }
-                            .disabled(model.data.recents.isEmpty || !model.linkState.isConnected)
+                            .disabled(model.recents.isEmpty || !model.linkState.isConnected)
                             .accessibilityIdentifier("recents.clear")
                     } else {
                         Button("Edit") { startSelecting() }
-                            .disabled(model.data.recents.isEmpty)
+                            .disabled(model.recents.isEmpty)
                             .accessibilityIdentifier("recents.edit")
                     }
                 }
@@ -206,7 +175,7 @@ struct RecentsView: View {
     }
 
     private var entries: [RecentCallsGroup] {
-        let groups = RecentCallsGroup.group(model.data.recents)
+        let groups = model.groupedRecents
         let filtered = groups.filter { group in
             if missedOnly && !group.isMissed { return false }
             guard !search.isEmpty else { return true }
@@ -294,7 +263,7 @@ struct KeypadView: View {
         [("*", ""), ("0", "+"), ("#", "")],
     ]
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
@@ -413,7 +382,7 @@ struct NumberDetailsView: View {
     private var history: [CallEntry] {
         let key = PhoneNumber.matchKey(number)
         guard !key.isEmpty else { return [] }
-        return model.data.recents
+        return model.recents
             .filter { PhoneNumber.matchKey($0.num) == key }
             .sorted { ($0.date, $0.id) > ($1.date, $1.id) }
     }
@@ -422,7 +391,7 @@ struct NumberDetailsView: View {
         contact?.name ?? (number.isEmpty ? String(localized: "Unknown") : model.formatted(number))
     }
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         List {

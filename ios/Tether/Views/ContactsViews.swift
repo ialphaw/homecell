@@ -1,4 +1,3 @@
-import Perception
 import SwiftUI
 import TetherCore
 
@@ -8,7 +7,7 @@ struct ContactsView: View {
     @State private var adding = false
     @State private var importing = false
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
@@ -108,7 +107,7 @@ struct FavouriteRow: View {
     @State private var showingDetail = false
     let contact: Contact
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         HStack(spacing: 12) {
@@ -167,7 +166,7 @@ struct ContactDetailView: View {
     init(contact: Contact) { original = contact }
     private var contact: Contact { model.contacts.first { $0.id == original.id } ?? original }
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         List {
@@ -390,7 +389,7 @@ struct AddContactView: View {
     @State private var type = "mobile"
     @State private var email = ""
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
@@ -450,7 +449,7 @@ struct EditContactView: View {
         return Phone(n: n, type: row.type, label: row.label != nil ? "" : nil)
     }
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {

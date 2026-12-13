@@ -1,4 +1,3 @@
-import Perception
 import SwiftUI
 
 // Helpers that let the app run on iOS 16 while using the newer APIs where the system has them.
@@ -31,9 +30,9 @@ extension MainActor {
 }
 
 extension View {
-    /// `onChange(of:)` with the new value only (the two-value form needs iOS 17).
+    /// `onChange(of:)` with the new value only.
     func onChangeCompat<V: Equatable>(of value: V, _ action: @escaping (V) -> Void) -> some View {
-        onChange(of: value, perform: action)
+        onChange(of: value) { _, newValue in action(newValue) }
     }
 
     /// A scroll view that starts at its end (`defaultScrollAnchor(.bottom)` on iOS 17).

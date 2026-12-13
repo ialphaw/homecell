@@ -1,6 +1,6 @@
 import Foundation
 import Network
-import Perception
+import Observation
 import TetherCore
 import WebRTC
 
@@ -29,7 +29,7 @@ private struct RouteTestCandidateSignal: Sendable {
     let candidate: String
 }
 
-@MainActor @Perceptible
+@MainActor @Observable
 final class RouteTestRunner {
     private enum Phase: CaseIterable {
         case relay, bestRoute, turnOnly
@@ -86,26 +86,26 @@ final class RouteTestRunner {
         var maxRtt: Double? { rtts.max() }
     }
 
-    @PerceptionIgnored private let link: TetherLink
-    @PerceptionIgnored private let pathMonitor = NWPathMonitor()
-    @PerceptionIgnored private var pathMonitorStarted = false
-    @PerceptionIgnored private var peerDelegate: WebRtcPeerDelegate?
-    @PerceptionIgnored private var dataDelegate: WebRtcDataChannelDelegate?
-    @PerceptionIgnored private var peerConnection: RTCPeerConnection?
-    @PerceptionIgnored private var dataChannel: RTCDataChannel?
-    @PerceptionIgnored private var currentPhase: Phase?
-    @PerceptionIgnored private var currentID: String?
-    @PerceptionIgnored private var metrics = Metrics()
-    @PerceptionIgnored private var sequence: UInt32 = 0
-    @PerceptionIgnored private var offerSentAtMs: UInt64?
-    @PerceptionIgnored private var connectTimeMs: Double?
-    @PerceptionIgnored private var channelOpened = false
-    @PerceptionIgnored private var localOfferSent = false
-    @PerceptionIgnored private var remoteDescriptionSet = false
-    @PerceptionIgnored private var pendingLocalCandidates: [RouteTestCandidateSignal] = []
-    @PerceptionIgnored private var pendingRemoteCandidates: [RTCIceCandidate] = []
-    @PerceptionIgnored private var peerFailureReason: String?
-    @PerceptionIgnored private var runTask: Task<Void, Never>?
+    @ObservationIgnored private let link: TetherLink
+    @ObservationIgnored private let pathMonitor = NWPathMonitor()
+    @ObservationIgnored private var pathMonitorStarted = false
+    @ObservationIgnored private var peerDelegate: WebRtcPeerDelegate?
+    @ObservationIgnored private var dataDelegate: WebRtcDataChannelDelegate?
+    @ObservationIgnored private var peerConnection: RTCPeerConnection?
+    @ObservationIgnored private var dataChannel: RTCDataChannel?
+    @ObservationIgnored private var currentPhase: Phase?
+    @ObservationIgnored private var currentID: String?
+    @ObservationIgnored private var metrics = Metrics()
+    @ObservationIgnored private var sequence: UInt32 = 0
+    @ObservationIgnored private var offerSentAtMs: UInt64?
+    @ObservationIgnored private var connectTimeMs: Double?
+    @ObservationIgnored private var channelOpened = false
+    @ObservationIgnored private var localOfferSent = false
+    @ObservationIgnored private var remoteDescriptionSet = false
+    @ObservationIgnored private var pendingLocalCandidates: [RouteTestCandidateSignal] = []
+    @ObservationIgnored private var pendingRemoteCandidates: [RTCIceCandidate] = []
+    @ObservationIgnored private var peerFailureReason: String?
+    @ObservationIgnored private var runTask: Task<Void, Never>?
 
     private(set) var isRunning = false
     private(set) var currentPhaseTitle: String?

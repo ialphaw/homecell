@@ -1,6 +1,25 @@
+import Observation
 import XCTest
 import TetherCore
 @testable import Tether
+
+
+private final class ChangeFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var changed = false
+
+    func mark() {
+        lock.lock()
+        changed = true
+        lock.unlock()
+    }
+
+    var isSet: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return changed
+    }
+}
 
 /// What the iPhone shows after each message the Android phone sends (protocol §5), fed through `received`.
 @MainActor
@@ -9,6 +28,68 @@ final class AppModelReceivedTests: XCTestCase {
 
     override func setUp() async throws {
         await MainActor.run { AppModel.shared.resetForTests() }
+    }
+
+    func testStatusWriteInvalidatesOnlyTheStatusSlice() {
+        let statusChanged = ChangeFlag()
+        let smsChanged = ChangeFlag()
+        let recentsChanged = ChangeFlag()
+        let contactsChanged = ChangeFlag()
+        let conversationsChanged = ChangeFlag()
+        let draftsChanged = ChangeFlag()
+        let readStateChanged = ChangeFlag()
+        let listsChanged = ChangeFlag()
+
+        withObservationTracking { _ = m.status } onChange: { statusChanged.mark() }
+        withObservationTracking { _ = m.allSms } onChange: { smsChanged.mark() }
+        withObservationTracking { _ = m.recents } onChange: { recentsChanged.mark() }
+        withObservationTracking { _ = m.androidContacts } onChange: { contactsChanged.mark() }
+        withObservationTracking { _ = m.conversations } onChange: { conversationsChanged.mark() }
+        withObservationTracking { _ = m.drafts } onChange: { draftsChanged.mark() }
+        withObservationTracking { _ = m.readUpTo } onChange: { readStateChanged.mark() }
+        withObservationTracking { _ = m.lists } onChange: { listsChanged.mark() }
+
+        feed(m, wire(MsgType.status, status()))
+
+        XCTAssertTrue(statusChanged.isSet)
+        XCTAssertFalse(smsChanged.isSet)
+        XCTAssertFalse(recentsChanged.isSet)
+        XCTAssertFalse(contactsChanged.isSet)
+        XCTAssertFalse(conversationsChanged.isSet)
+        XCTAssertFalse(draftsChanged.isSet)
+        XCTAssertFalse(readStateChanged.isSet)
+        XCTAssertFalse(listsChanged.isSet)
+    }
+
+    func testDraftWriteInvalidatesOnlyTheDraftsSlice() {
+        let statusChanged = ChangeFlag()
+        let smsChanged = ChangeFlag()
+        let recentsChanged = ChangeFlag()
+        let contactsChanged = ChangeFlag()
+        let conversationsChanged = ChangeFlag()
+        let draftsChanged = ChangeFlag()
+        let readStateChanged = ChangeFlag()
+        let listsChanged = ChangeFlag()
+
+        withObservationTracking { _ = m.status } onChange: { statusChanged.mark() }
+        withObservationTracking { _ = m.allSms } onChange: { smsChanged.mark() }
+        withObservationTracking { _ = m.recents } onChange: { recentsChanged.mark() }
+        withObservationTracking { _ = m.androidContacts } onChange: { contactsChanged.mark() }
+        withObservationTracking { _ = m.conversations } onChange: { conversationsChanged.mark() }
+        withObservationTracking { _ = m.drafts } onChange: { draftsChanged.mark() }
+        withObservationTracking { _ = m.readUpTo } onChange: { readStateChanged.mark() }
+        withObservationTracking { _ = m.lists } onChange: { listsChanged.mark() }
+
+        m.setDraft("draft", for: "+10000000001")
+
+        XCTAssertFalse(statusChanged.isSet)
+        XCTAssertFalse(smsChanged.isSet)
+        XCTAssertFalse(recentsChanged.isSet)
+        XCTAssertFalse(contactsChanged.isSet)
+        XCTAssertFalse(conversationsChanged.isSet)
+        XCTAssertTrue(draftsChanged.isSet)
+        XCTAssertFalse(readStateChanged.isSet)
+        XCTAssertFalse(listsChanged.isSet)
     }
 
     // MARK: SMS

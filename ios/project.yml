@@ -3,7 +3,7 @@ name: Tether
 options:
   bundleIdPrefix: app.tether
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "26.0"
   developmentLanguage: en
   createIntermediateGroups: true
 settings:
@@ -18,9 +18,6 @@ settings:
 packages:
   TetherCore:
     path: TetherCore
-  Perception:
-    url: https://github.com/pointfreeco/swift-perception
-    from: 2.0.9
   WebRTC:
     url: https://github.com/stasel/WebRTC
     from: 159.0.0
@@ -33,8 +30,6 @@ targets:
     dependencies:
       - package: TetherCore
         product: TetherCore
-      - package: Perception
-        product: Perception
       - package: WebRTC
         product: WebRTC
     configFiles:

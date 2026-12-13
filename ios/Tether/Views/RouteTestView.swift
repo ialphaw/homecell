@@ -1,4 +1,3 @@
-import Perception
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -8,8 +7,7 @@ struct RouteTestView: View {
     @State private var didCopy = false
 
     var body: some View {
-        WithPerceptionTracking {
-            let runner = model.routeTest
+        let runner = model.routeTest
             List {
                 Section {
                     Text("Compares the relay WebSocket baseline with direct WebRTC and TURN-only routes.")
@@ -55,9 +53,8 @@ struct RouteTestView: View {
                     }
                 }
             }
-            .navigationTitle("Route test (experiment)")
-            .navigationBarTitleDisplayMode(.inline)
-        }
+        .navigationTitle("Route test (experiment)")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func copyResults() {

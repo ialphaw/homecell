@@ -1,6 +1,6 @@
 import Intents
 import UserNotifications
-import Perception
+import Observation
 import SwiftUI
 import TetherCore
 import UIKit
@@ -32,15 +32,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 /// Simple navigation requests (e.g. tapping an SMS notification).
-@MainActor @Perceptible
+@MainActor @Observable
 final class Router {
     static let shared = Router()
     var tab: Tab = .messages
     var openThread: Int64?
     private(set) var expectedIncomingCid: String?
-    @PerceptionIgnored private var expectedIncomingAt: Date?
-    @PerceptionIgnored private var incomingCallExpiry: Task<Void, Never>?
-    @PerceptionIgnored private var recentlyEndedIncomingCids: [String] = []
+    @ObservationIgnored private var expectedIncomingAt: Date?
+    @ObservationIgnored private var incomingCallExpiry: Task<Void, Never>?
+    @ObservationIgnored private var recentlyEndedIncomingCids: [String] = []
 
     enum Tab: Hashable { case recents, contacts, keypad, messages, link }
 
@@ -184,7 +184,7 @@ final class Router {
     }
 
     /// Half-second checks for the link before `callNow` asks instead (shortened by the unit tests).
-    @PerceptionIgnored var linkWaitTries = 16
+    @ObservationIgnored var linkWaitTries = 16
 
     /// Dials at once if the link comes up within a few seconds, else asks.
     func callNow(_ number: String) {

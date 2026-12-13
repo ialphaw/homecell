@@ -1,9 +1,9 @@
 import Foundation
-import Perception
+import Observation
 import TetherCore
 import WebRTC
 
-@Perceptible
+@Observable
 final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
     enum State: Equatable {
         case off
@@ -32,34 +32,34 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         }
     }
 
-    @PerceptionIgnored private let link: TetherLink
-    @PerceptionIgnored private let relayConfig: @MainActor () -> RelayConfig?
-    @PerceptionIgnored private let lock = NSLock()
-    @PerceptionIgnored private var sendAttemptID: String?
-    @PerceptionIgnored private var sendChannel: RTCDataChannel?
-    @PerceptionIgnored private var sendCipher: RtcAudioCipher?
-    @PerceptionIgnored private var sendHealth = RtcHealth()
-    @PerceptionIgnored private var metrics = Metrics()
-    @PerceptionIgnored private var pendingRtcFrames: [ReceivedFrameKey: Int] = [:]
+    @ObservationIgnored private let link: TetherLink
+    @ObservationIgnored private let relayConfig: @MainActor () -> RelayConfig?
+    @ObservationIgnored private let lock = NSLock()
+    @ObservationIgnored private var sendAttemptID: String?
+    @ObservationIgnored private var sendChannel: RTCDataChannel?
+    @ObservationIgnored private var sendCipher: RtcAudioCipher?
+    @ObservationIgnored private var sendHealth = RtcHealth()
+    @ObservationIgnored private var metrics = Metrics()
+    @ObservationIgnored private var pendingRtcFrames: [ReceivedFrameKey: Int] = [:]
 
-    @PerceptionIgnored private var peerConnection: RTCPeerConnection?
-    @PerceptionIgnored private var peerDelegate: WebRtcPeerDelegate?
-    @PerceptionIgnored private var dataDelegate: WebRtcDataChannelDelegate?
-    @PerceptionIgnored private var currentID: String?
-    @PerceptionIgnored private var offerSent = false
-    @PerceptionIgnored private var remoteDescriptionSet = false
-    @PerceptionIgnored private var pendingLocalCandidates: [RtcCandidate] = []
-    @PerceptionIgnored private var pendingRemoteCandidates: [RtcCandidate] = []
-    @PerceptionIgnored private var setupTask: Task<Void, Never>?
-    @PerceptionIgnored private var monitorTask: Task<Void, Never>?
-    @PerceptionIgnored private var keepaliveTask: Task<Void, Never>?
-    @PerceptionIgnored private var retryTask: Task<Void, Never>?
-    @PerceptionIgnored private var retryCount = 0
-    @PerceptionIgnored private var desired = false
-    @PerceptionIgnored private var hasBeenHealthy = false
-    @PerceptionIgnored private var routeName = "unknown"
-    @PerceptionIgnored private var lastRouteQueryAt: Int64 = 0
-    @PerceptionIgnored private var failureReason: String?
+    @ObservationIgnored private var peerConnection: RTCPeerConnection?
+    @ObservationIgnored private var peerDelegate: WebRtcPeerDelegate?
+    @ObservationIgnored private var dataDelegate: WebRtcDataChannelDelegate?
+    @ObservationIgnored private var currentID: String?
+    @ObservationIgnored private var offerSent = false
+    @ObservationIgnored private var remoteDescriptionSet = false
+    @ObservationIgnored private var pendingLocalCandidates: [RtcCandidate] = []
+    @ObservationIgnored private var pendingRemoteCandidates: [RtcCandidate] = []
+    @ObservationIgnored private var setupTask: Task<Void, Never>?
+    @ObservationIgnored private var monitorTask: Task<Void, Never>?
+    @ObservationIgnored private var keepaliveTask: Task<Void, Never>?
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var retryCount = 0
+    @ObservationIgnored private var desired = false
+    @ObservationIgnored private var hasBeenHealthy = false
+    @ObservationIgnored private var routeName = "unknown"
+    @ObservationIgnored private var lastRouteQueryAt: Int64 = 0
+    @ObservationIgnored private var failureReason: String?
 
     private(set) var state: State = .off
 

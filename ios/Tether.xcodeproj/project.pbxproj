@@ -69,7 +69,6 @@
 		CDC5C5E97CB33E31B3A938AB /* TestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B322450F8CAE816DA2C624CA /* TestSupport.swift */; };
 		D149521248EA972BE16E9637 /* CallScreenUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45231B116440607D24380490 /* CallScreenUITests.swift */; };
 		D72AB016847427FC1CDBCA98 /* PhoneViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8299BCD38C963DC339407E1 /* PhoneViews.swift */; };
-		DD4F064FFAF7B5A78E852ECD /* Perception in Frameworks */ = {isa = PBXBuildFile; productRef = B5D85145A58297617EC1837B /* Perception */; };
 		E06F9F6D2BCCEDFDF25B438B /* UITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA61731764D0BD434A1ADA3 /* UITestSupport.swift */; };
 		E6A8FCAC1B885D30583D39F2 /* RichText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 037EF8B195543E690E67E6E9 /* RichText.swift */; };
 		E93D3DA259746DD05104C371 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4C01CCD9ED68CA7601027F9B /* Localizable.strings */; };
@@ -194,7 +193,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				187B1AB6C8C6133973A2AA03 /* TetherCore in Frameworks */,
-				DD4F064FFAF7B5A78E852ECD /* Perception in Frameworks */,
 				A2B0D310D0C7408FB8A10005 /* WebRTC in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -406,7 +404,6 @@
 			name = Tether;
 			packageProductDependencies = (
 				5B13539DC145074D842B8CFA /* TetherCore */,
-				B5D85145A58297617EC1837B /* Perception */,
 				A2B0D310D0C7408FB8A10007 /* WebRTC */,
 			);
 			productName = Tether;
@@ -486,7 +483,6 @@
 			mainGroup = 2D89F588FC699EDD6E33403A;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				A479FD9A112E65EE9A18EAC7 /* XCRemoteSwiftPackageReference "swift-perception" */,
 				A2B0D310D0C7408FB8A10006 /* XCRemoteSwiftPackageReference "WebRTC" */,
 				322B1E2488833FCA241BA106 /* XCLocalSwiftPackageReference "TetherCore" */,
 			);
@@ -790,7 +786,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.3.8;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -850,7 +846,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.3.8;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -937,14 +933,6 @@
 				minimumVersion = 159.0.0;
 			};
 		};
-		A479FD9A112E65EE9A18EAC7 /* XCRemoteSwiftPackageReference "swift-perception" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/pointfreeco/swift-perception";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.0.9;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -956,11 +944,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A2B0D310D0C7408FB8A10006 /* XCRemoteSwiftPackageReference "WebRTC" */;
 			productName = WebRTC;
-		};
-		B5D85145A58297617EC1837B /* Perception */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = A479FD9A112E65EE9A18EAC7 /* XCRemoteSwiftPackageReference "swift-perception" */;
-			productName = Perception;
 		};
 		C92CF67A40D9E6FD78EB89D6 /* TetherCore */ = {
 			isa = XCSwiftPackageProductDependency;

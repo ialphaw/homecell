@@ -1,5 +1,4 @@
 import SwiftUI
-import Perception
 import TetherCore
 
 /// One line of a carrier-code conversation: what this iPhone sent, or the carrier's answer (or why there is none).
@@ -25,7 +24,7 @@ struct UssdSheet: View {
     @State private var reply = ""
     @FocusState private var focused: Bool
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     private var bodyContent: some View {
         NavigationStack {

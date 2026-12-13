@@ -1,5 +1,4 @@
 import AVFoundation
-import Perception
 import SwiftUI
 import TetherCore
 import UniformTypeIdentifiers
@@ -12,7 +11,7 @@ struct LinkView: View {
     @State private var demoActionRan = false
     #endif
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
@@ -303,7 +302,7 @@ private struct AdvancedLinkView: View {
     @State private var confirmUnpair = false
     let pairAgain: () -> Void
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         List {
@@ -345,7 +344,7 @@ private struct CallAudioAdvancedSection: View {
     @Environment(\.appModel) private var model
     let status: StatusBody
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         let micWarning = CallAudioRows.micWarning(denied: CallAudioRows.microphoneDenied(), last: model.micWarning)
@@ -445,7 +444,7 @@ private struct CallAudioAdvancedSection: View {
 private struct RelaySettingsSection: View {
     @Environment(\.appModel) private var model
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         Section {
@@ -578,9 +577,8 @@ private struct FirstCallView: View {
     }
 
     var body: some View {
-        WithPerceptionTracking {
-            let flags = model.firstCallChecks
-            let setup = readiness
+        let flags = model.firstCallChecks
+        let setup = readiness
             List {
                 Section {
                     Text(setup)
@@ -612,9 +610,8 @@ private struct FirstCallView: View {
                         .accessibilityIdentifier("firstCall.clear")
                 }
             }
-            .navigationTitle("Test your first call")
-            .navigationBarTitleDisplayMode(.inline)
-        }
+        .navigationTitle("Test your first call")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func result(_ flags: Int) -> LocalizedStringKey {
@@ -740,7 +737,7 @@ private struct SetupGuideSection: View {
 /// Debug builds only: try the extensions (protocol §7) against the linked Android phone. Not translated on purpose.
 struct DeveloperSection: View {
     @Environment(\.appModel) private var model
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         Section {
@@ -761,7 +758,7 @@ struct DeveloperSection: View {
 struct VPNSection: View {
     @Environment(\.appModel) private var model
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         Section {
@@ -793,7 +790,7 @@ struct IPhoneProxySetup: View {
     @Environment(\.appModel) private var model
     let proxy: ShareProxyInfo?
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         DisclosureGroup {
@@ -872,7 +869,7 @@ struct ProblemReportView: View {
     @State private var report: String?
     @State private var file: URL?
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         Group {
@@ -930,7 +927,7 @@ struct ProblemReportView: View {
 struct BlockedListView: View {
     @Environment(\.appModel) private var model
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         List {
@@ -970,7 +967,7 @@ struct PhoneLinksSection: View {
     @AppStorage(CallController.phoneRecentsKey) private var inPhoneRecents = true   // CallController.callsInPhoneRecents
     @AppStorage(ContactsMirror.enabledKey) private var mirror = false
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         Section {
@@ -987,7 +984,7 @@ struct PhoneLinksSection: View {
                 Toggle(isOn: Binding(get: { mirror }, set: { on in
                     mirror = on
                     if on {
-                        model.contactsMirror.turnOn(model.data.contacts) { granted in if !granted { mirror = false } }
+                        model.contactsMirror.turnOn(model.androidContacts) { granted in if !granted { mirror = false } }
                     } else {
                         model.contactsMirror.turnOff()
                     }
@@ -1112,7 +1109,7 @@ struct PhoneToolsSection: View {
 
     private var chosenSub: Int? { sub ?? status.defaultSub ?? status.sims.first?.sub }
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         Section {
@@ -1172,7 +1169,7 @@ struct NetToggle: View {
     let what: String
     let value: Bool?
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         Toggle(isOn: Binding(get: { value ?? false }, set: { model.setNet(what, on: $0) })) {

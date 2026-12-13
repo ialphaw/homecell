@@ -1,4 +1,4 @@
-import Perception
+import Observation
 import SwiftUI
 import TetherCore
 
@@ -17,11 +17,11 @@ struct RootView: View {
         }
     }
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
-        @Perception.Bindable var router = router
-        @Perception.Bindable var model = model
+        @Bindable var router = router
+        @Bindable var model = model
         let hasCall = model.callScreen != nil
         let showCall = model.showCallScreen && hasCall
         let showUssd = model.showUssd   // read here, like showCall: the sheet follows it
@@ -135,7 +135,7 @@ struct RootView: View {
 struct RemoteCallBanner: View {
     @Environment(\.appModel) private var model
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         ForEach(model.remoteCalls, id: \.cid) { c in
@@ -167,7 +167,7 @@ struct RemoteCallBanner: View {
 struct StatusStrip: View {
     @Environment(\.appModel) private var model
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         HStack(spacing: 10) {
@@ -221,18 +221,16 @@ private struct LinkStatusModifier: ViewModifier {
     @Environment(\.appModel) private var model
 
     func body(content: Content) -> some View {
-        WithPerceptionTracking {
-            if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *) {
                 // A compact capsule in the centre of the navigation bar of each tab root.
                 content.toolbar {
                     if model.isPaired {
                         ToolbarItem(placement: .principal) { LinkStatusBadge() }
                     }
                 }
-            } else {
-                content.safeAreaInset(edge: .top, spacing: 0) {
-                    StatusStrip()
-                }
+        } else {
+            content.safeAreaInset(edge: .top, spacing: 0) {
+                StatusStrip()
             }
         }
     }
@@ -246,7 +244,7 @@ private struct LinkStatusBadge: View {
     @Environment(\.appModel) private var model
     @Environment(\.router) private var router
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         Button {
@@ -362,6 +360,28 @@ struct SignalBars: View {
     }
 }
 
+@MainActor
+private enum AvatarImageCache {
+    private final class Entry: NSObject {
+        let image: UIImage?
+        init(image: UIImage?) { self.image = image }
+    }
+
+    private static let images: NSCache<NSString, Entry> = {
+        let cache = NSCache<NSString, Entry>()
+        cache.countLimit = 128
+        return cache
+    }()
+
+    static func image(for base64: String) -> UIImage? {
+        let key = "\(base64.hashValue):\(base64.utf8.count)" as NSString
+        if let cached = images.object(forKey: key) { return cached.image }
+        let image = Data(base64Encoded: base64).flatMap { UIImage(data: $0) }
+        images.setObject(Entry(image: image), forKey: key)
+        return image
+    }
+}
+
 struct Avatar: View {
     let name: String
     var photo: String? = nil
@@ -369,7 +389,7 @@ struct Avatar: View {
 
     var body: some View {
         Group {
-            if let photo, let data = Data(base64Encoded: photo), let img = UIImage(data: data) {
+            if let photo, let img = AvatarImageCache.image(for: photo) {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
                 ZStack {
@@ -393,7 +413,7 @@ struct SimPicker: View {
     @Environment(\.appModel) private var model
     @Binding var sub: Int?
 
-    var body: some View { WithPerceptionTracking { bodyContent } }
+    var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         if model.sims.count > 1 {
