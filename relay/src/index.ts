@@ -138,7 +138,9 @@ export class Room extends DurableObject<Env> {
       }
     }
 
-    for (const old of this.open(role)) old.close(4000, "replaced");
+    const olds = this.open(role);
+    for (const old of olds) old.close(4000, "replaced");
+    console.log(JSON.stringify({ ev: "connect", role, replaced: olds.length, peerOpen: this.open(other(role)).length }));
     const pair = new WebSocketPair();
     const ws = pair[1];
     this.ctx.acceptWebSocket(ws, [role]);
@@ -177,7 +179,9 @@ export class Room extends DurableObject<Env> {
     if (ws.readyState !== WebSocket.READY_STATE_OPEN) return;
     const att = ws.deserializeAttachment() as Attachment;
     if (typeof msg !== "string") {
-      this.open(other(att.role))[0]?.send(msg);
+      const peer = this.open(other(att.role))[0];
+      if (peer) peer.send(msg);
+      else console.log(JSON.stringify({ ev: "drop", from: att.role, bytes: msg.byteLength }));
       return;
     }
     let m: Record<string, unknown>;

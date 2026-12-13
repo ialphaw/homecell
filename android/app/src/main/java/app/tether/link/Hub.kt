@@ -372,6 +372,8 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             rtcAudioPath(c)?.onSignal(m)
             return
         }
+        // Every call command is in the link log: "Accept did nothing" is answered by whether it ever arrived.
+        if (m.t in TestGuards.callControls && m.t != T.CALL_DTMF) LinkLog.add("call ${m.b.optString("cid")}: ${m.t} from ${c.name} (${c.transport.label})")
         // A test client (dry transport) may only touch calls on Tether's own test line, never a real call.
         // Taking the audio (answer, take) or a self-test needs every live call to be on the test line.
         if (c.transport.dry && m.t in TestGuards.callControls) {

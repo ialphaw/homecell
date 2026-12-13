@@ -154,10 +154,11 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
         try {
             while (state != State.CLOSED) {
                 val it = nextItem() ?: continue
-                if (it.raw != null) { transport.write(it.raw.encoded()); continue }
+                if (it.raw != null) { transport.write(it.raw.encoded()); noteTx(); continue }
                 if (it.audio && SystemClock.elapsedRealtime() - it.at > 60) { audioDelay.droppedLate(); continue }
                 val s = session ?: continue
                 transport.write(s.seal(it.channel, it.payload).encoded())
+                noteTx()
                 // Start the pause after the call state goes out, even if a slow record held up the ring.
                 if (it.pauseBulkAfter) bulkPausedUntil = SystemClock.elapsedRealtime() + CALL_SETUP_BULK_PAUSE_MS
                 if (it.audio) {
@@ -168,6 +169,18 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
         } catch (e: Exception) {
             close("write failed: ${e.message}")
         }
+    }
+
+    /** Records of this link each way and when the last one went (link log at close: which direction went quiet). */
+    @Volatile private var recordsIn = 0L
+    @Volatile private var recordsOut = 0L
+    @Volatile private var lastTx = 0L
+    private fun noteTx() { recordsOut++; lastTx = SystemClock.elapsedRealtime() }
+
+    private fun traffic(): String {
+        val now = SystemClock.elapsedRealtime()
+        fun ago(t: Long) = if (t <= 0L) "never" else "${(now - t) / 1000} s ago"
+        return " [records in $recordsIn, out $recordsOut; last in ${ago(if (recordsIn > 0) lastRx else 0L)}, last out ${ago(lastTx)}]"
     }
 
     /** Damaged, duplicate and lost records of this session on a packet transport (protocol §4). */
@@ -194,6 +207,7 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
                     if (head != null && !damage.plausible(head, session!!.recvCounter)) { damaged("damaged header"); break }
                 }
                 val r = try { reader.next() } catch (e: FramingException) { if (!lenient) throw e; damaged("framing: ${e.message}"); null } ?: break
+                recordsIn++
                 if (lenient && state == State.UP) { if (!openLenient(r)) break } else handle(r)
                 if (state == State.CLOSED) return
             }
@@ -323,7 +337,7 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
             Log.i(TAG, "link closed (${transport.label}): $reason")
             val lasted = if (upAt > 0) " after ${(SystemClock.elapsedRealtime() - upAt) / 1000} s" else ""
             val dmg = if (damage.dropped > 0 || damage.lost > 0) " (${damage.dropped} damaged records dropped, ${damage.lost} never arrived)" else ""
-            LinkLog.add("link down ($name, ${transport.label})$lasted: $reason$dmg")
+            LinkLog.add("link down ($name, ${transport.label})$lasted: $reason$dmg${traffic()}")
             if (!wasUp) { transport.close(); return }
         }
         // We end it (not the iPhone, not a dead link): wake the iPhone app first. A suspended app is not woken for its

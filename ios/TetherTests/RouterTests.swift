@@ -85,22 +85,26 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(r.tab, .messages)
     }
 
-    func testBarkCallLinkShowsExistingRingingCall() {
+    /// A ringing call is left to iOS's incoming-call banner: no call screen of ours over it, and the tab stays.
+    func testBarkCallLinkLeavesRingingCallToIOS() async throws {
+        r.tab = .contacts
         call("ring-1", "ringing")
         r.open(url: URL(string: "tether://call?cid=ring-1")!)
-        XCTAssertEqual(AppModel.shared.calls.cid(for: try! XCTUnwrap(AppModel.shared.callScreen).uuid), "ring-1")
-        XCTAssertTrue(AppModel.shared.callScreen!.incoming)
-        XCTAssertTrue(AppModel.shared.showCallScreen)
-        XCTAssertFalse(AppModel.shared.callScreenDismissed)
+        XCTAssertFalse(AppModel.shared.showCallScreen)
+        XCTAssertEqual(r.tab, .contacts)
+        try await Task.sleep(for: .seconds(15.2))
+        XCTAssertEqual(r.tab, .contacts)   // the 15 s wait ended with the ring: no later jump to Recents
     }
 
-    func testBarkCallLinkWaitsForExactRingingCall() {
+    func testBarkCallLinkWaitsForExactRingingCall() async throws {
+        r.tab = .contacts
         r.open(url: URL(string: "tether://call?cid=ring-2")!)
         call("other-call", "ended")
-        XCTAssertFalse(AppModel.shared.showCallScreen)
+        XCTAssertEqual(r.tab, .contacts)
         call("ring-2", "ringing")
-        XCTAssertEqual(AppModel.shared.calls.cid(for: try! XCTUnwrap(AppModel.shared.callScreen).uuid), "ring-2")
-        XCTAssertTrue(AppModel.shared.showCallScreen)
+        XCTAssertFalse(AppModel.shared.showCallScreen)
+        try await Task.sleep(for: .seconds(15.2))
+        XCTAssertEqual(r.tab, .contacts)
     }
 
     func testBarkCallLinkForEndedCallSelectsRecents() {

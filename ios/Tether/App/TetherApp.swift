@@ -63,13 +63,14 @@ final class Router {
         tab = .recents
     }
 
-    private func showIncomingCallScreen(_ cid: String) -> Bool {
+    /// The call is ringing here: the app opens as it is and leaves the call to iOS's own incoming-call banner (its
+    /// full-screen page from the Dynamic Island). A call screen of ours presented while the app was still becoming
+    /// active took no taps (2026-12-13), while iOS's buttons always do.
+    private func incomingCallRings(_ cid: String) -> Bool {
         let model = AppModel.shared
         guard let screen = model.callScreen,
               model.calls.cid(for: screen.uuid) == cid,
               screen.state == "ringing", screen.incoming else { return false }
-        model.callScreenDismissed = false
-        model.showCallScreen = true
         return true
     }
 
@@ -92,7 +93,7 @@ final class Router {
             return
         }
         guard call.state == "ringing", call.isIncoming, !call.isElsewhere else { return }
-        if showIncomingCallScreen(expectedCid) { clearIncomingCallExpectation() }
+        if incomingCallRings(expectedCid) { clearIncomingCallExpectation() }
     }
 
     private func expectIncomingCall(_ cid: String) {
@@ -108,7 +109,7 @@ final class Router {
         if let screen = model.callScreen, model.calls.cid(for: screen.uuid) == cid {
             if screen.state == "ended" {
                 finishIncomingCallExpectation()
-            } else if screen.state == "ringing", screen.incoming, showIncomingCallScreen(cid) {
+            } else if screen.state == "ringing", screen.incoming, incomingCallRings(cid) {
                 clearIncomingCallExpectation()
             }
         }

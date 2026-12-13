@@ -793,6 +793,7 @@ extension CallController {
         CallAudio.configureSession()
         Microphone.checkForCall("answer")
         if mirrored.remove(uuid) == nil, let cid = cids[uuid] {
+            LinkJournal.shared.add("answer from this iPhone (\(cid))")
             model.send(MsgType.callAnswer, CallRef(cid: cid))
             answers.answered(cid)
         }

@@ -426,9 +426,12 @@ public final class TetherLink: NSObject {
     private func resetSession(reason: String) {
         // Link statistics: every session's transport, length and end reason (Link › Link log).
         if let since = sessionSince {
-            log("session over \(transport) ended after \(Int(Date().timeIntervalSince(since))) s: \(reason)")
+            log("session over \(transport) ended after \(Int(Date().timeIntervalSince(since))) s: \(reason)\(sessionTraffic())")
             sessionSince = nil
         }
+        sessionRecordsIn = 0
+        sessionRecordsOut = 0
+        lastSentAt = nil
         partialSince = nil
         refreshingCharacteristics = false
         keepalive?.cancel(); keepalive = nil
@@ -615,6 +618,8 @@ public final class TetherLink: NSObject {
     }
 
     private func write(_ bytes: Data) {
+        sessionRecordsOut += 1
+        lastSentAt = Date()
         outBuffer.append(bytes)
         flush()
     }
@@ -649,7 +654,7 @@ public final class TetherLink: NSObject {
         lastReceivedAt = Date()
         reader.append(data)
         do {
-            while let r = try reader.next() { try handle(r) }
+            while let r = try reader.next() { sessionRecordsIn += 1; try handle(r) }
         } catch {
             failAndRetry("protocol error: \(error)")
             return
@@ -661,6 +666,15 @@ public final class TetherLink: NSObject {
     /// When the current session started (link statistics) and since when a record has been half received.
     private var sessionSince: Date?
     private var partialSince: Date?
+    /// Records of this session each way and when the last one went (logged at its end: which direction went quiet).
+    private var sessionRecordsIn = 0
+    private var sessionRecordsOut = 0
+    private var lastSentAt: Date?
+
+    private func sessionTraffic() -> String {
+        func ago(_ d: Date?) -> String { d.map { "\(Int(Date().timeIntervalSince($0))) s ago" } ?? "never" }
+        return " [records in \(sessionRecordsIn), out \(sessionRecordsOut); last in \(ago(sessionRecordsIn > 0 ? lastReceivedAt : nil)), last out \(ago(lastSentAt))]"
+    }
 
     private func handle(_ r: Record) throws {
         if let hs = handshake, session == nil {
