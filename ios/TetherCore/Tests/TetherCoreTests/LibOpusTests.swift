@@ -61,6 +61,24 @@ final class LibOpusTests: XCTestCase {
         XCTAssertLessThan(levels.last!, levels[0] * 0.2)
         XCTAssertTrue(dec.decode(Data()).isEmpty)
     }
+    func testInbandFECRecoversVoicedFrame() throws {
+        let enc = try XCTUnwrap(LibOpusEncoder(rate: rate, bitrate: 32000))
+        let packets = (0..<10).map { frameIndex in
+            let pcm = (0..<frame).map { sample in
+                Int16(12000 * sin(2 * .pi * 300 * Double(frameIndex * frame + sample) / Double(rate)))
+            }
+            return enc.encode(pcm)
+        }
+        let dec = try XCTUnwrap(LibOpusDecoder(rate: rate))
+        let recovered = dec.decodeFEC(packets[5], samples: frame)
+        let energy = recovered.reduce(0.0) { partial, sample in
+            let value = Double(sample)
+            return partial + value * value
+        }
+        let rms = sqrt(energy / Double(max(recovered.count, 1)))
+        XCTAssertEqual(recovered.count, frame)
+        XCTAssertGreaterThan(rms, 200, "FEC should reconstruct voiced audio, not an empty or silent frame")
+    }
 
     #if canImport(AVFoundation)
     private func avFormats() throws -> (pcm: AVAudioFormat, opus: AVAudioFormat) {

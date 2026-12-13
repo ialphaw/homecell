@@ -80,34 +80,33 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         self.relayConfig = relayConfig
     }
 
-    /// Called by TetherLink on its queue. Snapshot under the lock, then let WebRTC's thread-safe send run without
-    /// holding it; a concurrent close simply makes sendData return false and the caller uses relay instead.
+    /// Called by TetherLink on its queue. Send opportunistically over WebRTC without holding the lock; the link sends
+    /// the frame over relay regardless, and a concurrent close simply makes sendData return false.
     func trySendAudio(_ frame: AudioFrame) -> Bool {
         lock.lock()
         let channel = sendChannel
         let cipher = sendCipher
-        let healthy = sendHealth.isHealthy(at: Self.monotonicMilliseconds())
         let attemptID = sendAttemptID
         lock.unlock()
 
         var sent = false
-        if healthy, let channel, channel.readyState == .open, let cipher,
+        if let channel, channel.readyState == .open, let cipher,
            let packet = try? cipher.seal(.audio, frame.encoded()) {
             sent = channel.sendData(RTCDataBuffer(data: packet, isBinary: true))
         }
 
         lock.lock()
         if attemptID == sendAttemptID {
-            if sent {
-                metrics.rtcFramesTx += 1
-                metrics.recordPath("webrtc")
-            } else {
-                metrics.relayFramesTx += 1
-                metrics.recordPath("relay")
-            }
+            if sent { metrics.rtcFramesTx += 1 }
+            metrics.recordPath(sent ? "webrtc" : "relay")
         }
         lock.unlock()
         return sent
+    }
+
+    func didSendRelayAudio(_ frame: AudioFrame) {
+        lock.lock(); defer { lock.unlock() }
+        metrics.relayFramesTx += 1
     }
 
     func statsSnapshot() -> StatsSnapshot {

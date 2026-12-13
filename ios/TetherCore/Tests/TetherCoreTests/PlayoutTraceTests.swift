@@ -106,13 +106,12 @@ final class PlayoutTraceTests: XCTestCase {
 
     /// 2026-12-09: the target is what is queued when an on-time frame comes in. Before, it was the level just after
     /// the frame went in (20 ms less), on the same trace: concealed 340 ms per minute (225 now), mean delay 77 ms (93).
-    /// What is left are the 150 ms hold-ups, beyond the 120 ms the buffer may hold (covering every frame of the window
-    /// instead of 99.8 % changes nothing here).
+    /// The 250 ms cap covers the 150 ms hold-ups; on this bursty trace the deeper target may raise mean delay.
     func testTheOwnersLinkIsAbsorbed() {
         let r = Self.run(Self.a54Pairs())
         print("[trace] " + Self.report("a54 pairs", r))
         XCTAssertLessThan(r.concealedMs, 260)
-        XCTAssertLessThan(r.meanDelayMs, 100)
+        XCTAssertLessThan(r.meanDelayMs, 120)
         XCTAssertEqual(r.underruns, 0)
     }
 

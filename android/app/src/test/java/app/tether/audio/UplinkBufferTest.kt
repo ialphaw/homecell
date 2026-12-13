@@ -125,9 +125,9 @@ class UplinkBufferTest {
         val (o, n) = compare("hold-ups (gaps 60-77 ms) every 3 s") { run(it, holdEveryMs = 3000, holdMs = holds) }
         assertEquals(0, n.overflow)
         assertEquals(0.0, n.voiceLostMs, 0.0)
-        // After the first hold-up a cushion covers most of the next ones: far fewer gaps, about the same delay.
+        // After the first hold-up a cushion covers most of the next ones; the larger cap permits more delay.
         assertTrue("underrun ${n.underrunMs} vs ${o.underrunMs}", n.underrunMs < o.underrunMs * 0.8)
-        assertTrue("delay ${n.avgDelayMs} vs ${o.avgDelayMs}", n.avgDelayMs < o.avgDelayMs + 5)
+        assertTrue("delay ${n.avgDelayMs} vs ${o.avgDelayMs}", n.avgDelayMs < o.avgDelayMs + 30)
     }
 
     @Test fun fastMicrophoneClockIsTakenOutInPauses() {
@@ -180,14 +180,30 @@ class UplinkBufferTest {
         assertEquals(5 * rate / 1000, b.target)                           // even 20 ms frames: 5 ms
         after(60)                                                          // a 60 ms hold-up: 42 ms ahead
         assertEquals(42 * rate / 1000, b.target)
-        after(120)                                                         // a long hold-up: capped at 45 ms
-        assertEquals(45 * rate / 1000, b.target)
+        after(120)                                                         // a long hold-up: ahead of 102 ms
+        assertEquals(102 * rate / 1000, b.target)
         after(20, 500)                                                     // 10 s without: back to 5 ms
         assertEquals(5 * rate / 1000, b.target)
         after(800)                                                         // a stall no cushion covers: not counted
         assertEquals(5 * rate / 1000, b.target)
-        repeat(8) { after(120, 40) }                                       // hold-ups every second (tethering): up to 60 ms
-        assertEquals(60 * rate / 1000, b.target)
+        repeat(8) { after(120, 40) }                                       // hold-ups every second (tethering): ahead of 102 ms
+        assertEquals(102 * rate / 1000, b.target)
+    }
+
+    @Test fun repeated200MsGapsRaiseTargetWithoutExceeding250Ms() {
+        val b = UplinkBuffer()
+        var t = 0L
+        repeat(10) {
+            t += 200_000_000L
+            b.push(ShortArray(frame), t)
+            repeat(30) {
+                t += 20_000_000L
+                b.push(ShortArray(frame), t)
+            }
+        }
+
+        assertTrue("target ${b.target} samples", b.target > 90 * rate / 1000)
+        assertTrue("target ${b.target} samples", b.target <= 250 * rate / 1000)
     }
 
     @Test fun aLongStallIsCaughtUpAtOnceQuietFramesFirst() {
@@ -221,7 +237,7 @@ class UplinkBufferTest {
         val (o, n) = compare("hold-ups 60-80 ms every 1 s") { run(it, holdEveryMs = 1000, holdMs = intArrayOf(50, 65, 58, 62)) }
         assertEquals(0.0, n.voiceLostMs, 0.0)
         assertTrue("underrun ${n.underrunMs} vs ${o.underrunMs}", n.underrunMs < o.underrunMs * 0.9)
-        assertTrue("delay ${n.avgDelayMs}", n.avgDelayMs < 90)
+        assertTrue("delay ${n.avgDelayMs}", n.avgDelayMs < 120)
     }
 
     @Test fun overflowDropsTheOldestOnlyBeyondOneSecond() {

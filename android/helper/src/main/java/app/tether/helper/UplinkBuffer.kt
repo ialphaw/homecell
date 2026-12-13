@@ -9,9 +9,9 @@ package app.tether.helper
  *   ([overflowFrames]); what a slow start leaves queued is caught up in the next pauses.
  * - The delay that matters is what waits ahead of an arriving frame: this queue plus what the track holds. Its smallest
  *   value over the last ~25 frames that came on time is the standing delay; it is steered to [target]: what the longest
- *   arrival gap of the last ~10 s needs (~12 ms for even connection events, up to 60 ms where Bluetooth tethering
- *   shares the radio and hold-ups of 60-80 ms come every second), so the next hold-up finds audio, plus what the
- *   track's sink needs (its mixer takes 20-32 ms at a time; learnt from the track's underruns). A stall of
+ *   arrival gap of the last ~10 s needs (~12 ms for even connection events, up to 200 ms when internet gaps repeat),
+ *   so the next hold-up finds audio, plus what the track's sink needs (its mixer takes 20-32 ms at a time; learnt from
+ *   the track's underruns). A stall of
  *   [LATE_MS] or more does not count: no cushion covers it, the late cut below deals with it.
  * - A long hold-up (Bluetooth tethering: up to 880 ms, 2026-11-24) delivers its frames all at once, far more than the
  *   target: the far end already heard the gap, and playing what came late only delays everything after it (537 ms
@@ -210,17 +210,15 @@ class UplinkBuffer(
         if (++sinceTarget >= 25 && gapCount >= 25) {
             sinceTarget = 0
             // The longest gap G of the last ~10 s: the frame before it left the track about G - 20 ms to play, so that
-            // much (+2 ms) must be ahead of on-time frames, 5-45 ms. Even 15 ms connection events give gaps of ~30 ms
-            // (12 ms ahead); after hold-ups like the recent ones the next finds audio to play, a longer one may still
-            // run dry for a few ms (covering it fully would cost its whole length in delay all call long). Without
-            // hold-ups for 10 s it falls back.
+            // much (+2 ms) must be ahead of on-time frames: 5-150 ms for occasional hold-ups, up to 200 ms when
+            // [FREQUENT_HOLDUPS] or more repeat. Even 15 ms connection events need only ~12 ms; covering every long
+            // gap fully would cost its whole length in delay all call long. Without hold-ups for 10 s it falls back.
             var b = 0.0; var holdUps = 0
             for (i in 0 until gapCount) {
                 if (gaps[i] > b && gaps[i] < LATE_MS) b = gaps[i]
                 if (gaps[i] > 63.0) holdUps++
             }
-            // A few hold-ups in 10 s: up to 45 ms (more would cost its whole length in delay all call long for a few
-            // gaps). Hold-ups every second (Bluetooth tethering): up to 60 ms, else the track runs dry every second.
+            // A few hold-ups in 10 s: up to 150 ms. Frequent hold-ups (at least [FREQUENT_HOLDUPS]): up to 200 ms.
             val cap = if (holdUps >= FREQUENT_HOLDUPS) MAX_GAP_TARGET_MS else RARE_GAP_TARGET_MS
             gapTarget = ((b - 18.0).coerceIn(5.0, cap) * rate / 1000).toInt()
             target = minOf(gapTarget + sinkExtra, rate * MAX_TARGET_MS / 1000)
@@ -257,13 +255,13 @@ class UplinkBuffer(
 
     companion object {
         /** Over target by more than this (ms) after a hold-up: cut back at once to target + [KEEP_MS]. */
-        const val LATE_MS = 150
+        const val LATE_MS = 300
         const val KEEP_MS = 30
-        /** Largest delay the gaps may ask for (ms): with a few hold-ups in the window, with [FREQUENT_HOLDUPS] or more; and with the sink's extra. */
-        const val RARE_GAP_TARGET_MS = 45.0
-        const val MAX_GAP_TARGET_MS = 60.0
+        /** Largest gap-driven delay (ms): 150 ms for rare gaps, 200 ms with [FREQUENT_HOLDUPS] or more; plus sink extra. */
+        const val RARE_GAP_TARGET_MS = 150.0
+        const val MAX_GAP_TARGET_MS = 200.0
         const val FREQUENT_HOLDUPS = 6
-        const val MAX_TARGET_MS = 90
+        const val MAX_TARGET_MS = 250
         /** A frame below this mean square (about -40 dBFS) is quiet enough to drop first. */
         const val QUIET_MS = 1e-4
         /** Samples over which a frame after a dropped stretch is faded in from the last sample written (2.5 ms). */

@@ -115,16 +115,17 @@ final class PlayoutTests: XCTestCase {
         for i in 1..<queued.count { XCTAssertLessThan(abs(queued[i] - queued[i - 1]), 0.0005, "no jump at \(i)") }
     }
 
-    func testShortGapsDeepenTheBufferAndCleanPlayoutShrinksIt() {
+    func testShortGapsDeepenTheBufferTo250msAndCleanPlayoutShrinksIt() {
         let b = PlayoutBuffer(rate: 16000)
         push(b, tone(640)); _ = pull(b, 640)
         let start = b.target
-        for _ in 0..<4 {                        // four short gaps, each followed by enough audio to play again
+        for _ in 0..<50 {                       // short gaps deepen the buffer up to its 250 ms cap
             _ = pull(b, 160)
             push(b, tone(1600)); _ = pull(b, 1600)
         }
         XCTAssertGreaterThan(b.target, start, "bursty arrival deepens the buffer")
-        XCTAssertLessThanOrEqual(b.target, b.maxTarget)
+        XCTAssertGreaterThan(b.target, 16000 * 120 / 1000, "the buffer can grow past the old 120 ms cap")
+        XCTAssertLessThanOrEqual(b.target, 16000 * 250 / 1000)
         let deep = b.target
         for _ in 0..<700 { push(b, tone(160)); _ = pull(b, 160) }   // ~7 s without a gap
         XCTAssertLessThan(b.target, deep, "and it shrinks back once arrival is smooth")

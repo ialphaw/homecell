@@ -135,7 +135,7 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
     /** Audio is dropped when the link is backed up (> 60 ms old at send time). */
     fun sendAudio(frame: ByteArray) {
         if (state != State.UP) return
-        if (transport.label == "relay" && audioSidePath?.invoke(frame) == true) return
+        if (transport.label == "relay") audioSidePath?.invoke(frame)
         // Never let audio pile up: drop the oldest audio frame (it is the stalest), never a call event or record.
         if (prio.size > 25) prio.firstOrNull { it.audio }?.let { if (prio.remove(it)) audioDelay.droppedOverflow() }
         prio.put(Item(Proto.CH_AUDIO, frame, true))

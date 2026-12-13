@@ -10,24 +10,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RtcAudioPathTest {
-    @Test fun routingFallsBackWhenHealthExpiresAndCountsActualPathChanges() {
+    @Test fun sendsWheneverRtcChannelIsOpenEvenWhenHealthExpires() {
         val health = RtcHealth()
         val router = RtcAudioRouter(health)
+        var channelOpen = false
         var rtcSends = 0
+        fun send(at: Long) = router.send(at) { rtcSends++; channelOpen }
 
-        assertFalse(router.send(0) { rtcSends++; true })
-        assertEquals(0, rtcSends)
+        assertFalse(send(0)) // closed before the channel has opened
+        assertEquals(1, rtcSends)
         assertEquals(0L, router.switches)
 
-        router.channelOpened(10)
-        router.received(10)
-        assertFalse(router.send(10) { rtcSends++; false })
-        assertEquals(0L, router.switches)
-        assertTrue(router.send(11) { rtcSends++; true })
+        channelOpen = true
+        assertTrue(send(10)) // channel open; health is not required for sending
         assertEquals(1L, router.switches)
 
-        assertFalse(router.send(1011) { rtcSends++; true })
-        assertEquals(2, rtcSends)
+        router.channelOpened(20)
+        router.received(20)
+        assertTrue(send(21))
+        assertTrue(send(1021)) // health expired, but the channel is still open
+        assertEquals(1L, router.switches)
+
+        channelOpen = false
+        assertFalse(send(1022))
         assertEquals(2L, router.switches)
     }
 

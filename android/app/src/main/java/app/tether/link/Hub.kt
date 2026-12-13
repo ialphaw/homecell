@@ -1144,8 +1144,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         @Volatile private var uplinkTold: Boolean? = null
         @Volatile private var paused = false
         private var seq = 0
-        private var lastUpSeq = -1
-        private var backwards = 0
+        private val uplinkSequence = UplinkSequenceTracker()
         @Volatile var upLost = 0; private set
         /**
          * Until the helper's start INFO says this call's audio path is open (HelperBridge clears the last one with every
@@ -1663,7 +1662,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             codec = k
             target = c
             seq = 0
-            lastUpSeq = -1
+            uplinkSequence.reset()
             restarts = 0
             running = true
             uplinkMuted = false
@@ -1719,7 +1718,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             c.resetAudioPathStats()
             rtcAudioPaths[c]?.resetStats()
             seq = 0
-            lastUpSeq = -1
+            uplinkSequence.reset()
             uplinkMuted = false
             oldCodec?.release()
             old?.takeIf { it !== c }?.let {
@@ -1832,20 +1831,21 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             val f = AudioFrame.parse(payload) ?: return
             if (f.codec != k.id) return
             val t0 = System.nanoTime()
-            // A gap in the sequence (frames dropped for lateness): conceal up to 2 frames instead of a hard gap.
-            val gap = if (lastUpSeq < 0) 1 else ((f.seq - lastUpSeq) and 0xffff)
-            if (gap == 0 || gap > 0x8000) {
-                // Duplicate / late. Several "late" frames in a row mean the client restarted its counter (its audio
-                // engine restarted after a route change): follow it instead of dropping its voice until it catches up.
-                if (gap == 0 || ++backwards < 3) return
-                Log.i(TAG, "uplink sequence restarted (${lastUpSeq} → ${f.seq}): following it")
+            val decision = uplinkSequence.accept(f.seq, SystemClock.elapsedRealtime()) ?: return
+            if (decision.restarted) {
+                Log.i(TAG, "uplink sequence restarted (${decision.previousSeq} → ${f.seq}): following it")
             }
-            backwards = 0
-            lastUpSeq = f.seq
             upSpacing.mark(t0)
-            // Decoded (and concealed) anyway, so the decoder's state stays continuous; sent once the helper's path is open.
+            // Decode (and recover/conceal losses) even before the helper path opens, keeping decoder state continuous.
             val ready = helper.lastInfo != null
-            if (gap in 2..3) repeat(gap - 1) { k.conceal()?.let { if (ready) helper.up(if (uplinkMuted) ShortArray(it.size) else it) }; upLost++ }
+            when (decision.recoveryPlan) {
+                UplinkRecoveryPlan.NONE -> Unit
+                UplinkRecoveryPlan.FEC_ONLY -> recoverOrConceal(k, f.payload, ready)
+                UplinkRecoveryPlan.CONCEAL_THEN_FEC -> {
+                    concealUplink(k, ready)
+                    recoverOrConceal(k, f.payload, ready)
+                }
+            }
             val pcm = k.decode(f.payload) ?: return
             val t1 = System.nanoTime()
             decodeNanos += t1 - t0
@@ -1853,7 +1853,25 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             val sent = sentAt[f.seq and 1023]
             if (sent != 0L && t1 - sent < 1_000_000_000L) { echoNanos += t1 - sent; echoCount++ }
             if (!ready) { upEarly++; return }
-            helper.up(if (uplinkMuted) ShortArray(pcm.size) else pcm)
+            queueUplink(pcm, ready)
+        }
+
+        private fun concealUplink(k: VoiceCodec, ready: Boolean) {
+            k.conceal()?.let { queueUplink(it, ready) }
+            upLost++
+        }
+
+        private fun recoverOrConceal(k: VoiceCodec, next: ByteArray, ready: Boolean) {
+            val pcm = k.recover(next)
+            if (pcm == null) concealUplink(k, ready)
+            else {
+                queueUplink(pcm, ready)
+                upLost++
+            }
+        }
+
+        private fun queueUplink(pcm: ShortArray, ready: Boolean) {
+            if (ready) helper.up(if (uplinkMuted) ShortArray(pcm.size) else pcm)
         }
     }
 }

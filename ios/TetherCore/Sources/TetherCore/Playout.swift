@@ -117,7 +117,7 @@ public final class PlayoutBuffer: @unchecked Sendable {
         self.rate = Int(rate)
         self.hiPercentile = hiPercentile
         minTarget = Int(rate * 0.03)   // 30 ms
-        maxTarget = Int(rate * 0.12)   // 120 ms
+        maxTarget = Int(rate * 0.25)   // 250 ms
         target = Int(rate * 0.04)      // start at 40 ms
         jitterFloor = Int(rate * 0.03)
         delays = [Double](repeating: 0, count: 500)

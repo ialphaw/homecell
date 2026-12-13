@@ -401,7 +401,7 @@ internal data class RtcAudioPathStats(
     val rejected: Long,
 )
 
-/** Selects exactly one audio route per frame and counts actual relay↔RTC transitions. */
+/** Counts relay↔RTC path changes based on whether this frame's RTC copy was actually sent. */
 internal class RtcAudioRouter(private val health: RtcHealth) {
     private val healthLock = Any()
     private val routeLock = Any()
@@ -416,7 +416,7 @@ internal class RtcAudioRouter(private val health: RtcHealth) {
     fun isHealthy(at: Long): Boolean = synchronized(healthLock) { health.isHealthy(at) }
 
     fun send(at: Long, tryRtc: () -> Boolean): Boolean {
-        val rtc = isHealthy(at) && tryRtc()
+        val rtc = tryRtc()
         synchronized(routeLock) {
             if (lastRtc != null && lastRtc != rtc) switchCount++
             lastRtc = rtc

@@ -37,6 +37,12 @@ public extension TetherLinkDelegate {
 
 public protocol AudioSidePath: AnyObject {
     func trySendAudio(_ frame: AudioFrame) -> Bool
+    /// Notifies the side path after the relay copy has been queued on the link.
+    func didSendRelayAudio(_ frame: AudioFrame)
+}
+
+public extension AudioSidePath {
+    func didSendRelayAudio(_ frame: AudioFrame) {}
 }
 
 /// Client side of the Tether link: BLE or relay transport, handshake, sealed records, keepalive and reconnect.
@@ -251,7 +257,8 @@ public final class TetherLink: NSObject {
     public func sendAudio(_ frame: AudioFrame) {
         queue.async {
             guard self.state.isConnected, let session = self.session else { return }
-            if self.transport == "relay", self.audioSidePath?.trySendAudio(frame) == true { return }
+            let sidePath = self.audioSidePath
+            if self.transport == "relay" { _ = sidePath?.trySendAudio(frame) }
             // Drop-late: if the transport is backed up by more than ~100 ms of audio, skip this frame.
             if self.transport == "relay" {
                 if self.relaySendsInFlight > 5 { return }
@@ -260,6 +267,7 @@ public final class TetherLink: NSObject {
             }
             guard let r = try? session.seal(channel: Proto.channelAudio, frame.encoded()) else { return }
             self.write(r.encoded())
+            if self.transport == "relay" { sidePath?.didSendRelayAudio(frame) }
         }
     }
 

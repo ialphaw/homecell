@@ -10,9 +10,14 @@ protocol VoiceCoder: AnyObject {
     func decode(_ data: Data) -> [Int16]
     /// The codec's own concealment for one lost 20 ms frame (nil: none).
     func conceal() -> [Int16]?
+    /// Recovers the frame before `next` from in-band FEC, when supported.
+    func recover(next packet: Data) -> [Int16]?
 }
 
-extension VoiceCoder { func conceal() -> [Int16]? { nil } }
+extension VoiceCoder {
+    func conceal() -> [Int16]? { nil }
+    func recover(next packet: Data) -> [Int16]? { nil }
+}
 
 final class PcmuCoder: VoiceCoder {
     let id = AudioFrame.Codec.pcmu
@@ -23,34 +28,63 @@ final class PcmuCoder: VoiceCoder {
     func decode(_ data: Data) -> [Int16] { G711.decode(data) }
 }
 
-/// Opus through AudioToolbox (raw RFC 6716 packets, interoperable with Android's MediaCodec Opus).
+/// Opus through libopus when available, with AudioToolbox as the startup fallback.
 final class OpusCoder: VoiceCoder {
     let id = AudioFrame.Codec.opus
     let rate: Double
-    private let pcmFormat: AVAudioFormat
-    private let opusFormat: AVAudioFormat
-    private let encoder: AVAudioConverter
-    private let decoder: AVAudioConverter
-    /// libopus decoder when available: the same packets, plus packet-loss concealment that continues the voice
-    /// (AudioToolbox has none). AudioToolbox decodes only if libopus cannot start.
+    private let pcmFormat: AVAudioFormat?
+    private let opusFormat: AVAudioFormat?
+    private let encoder: AVAudioConverter?
+    private let decoder: AVAudioConverter?
+    private let libEncoder: LibOpusEncoder?
+    /// libopus decoder when available: the same packets, plus packet-loss concealment and FEC.
     private let lib: LibOpusDecoder?
 
     init?(rate: Double = 16000, bitrate: Int = 32000) {
         self.rate = rate
-        guard let pcm = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: rate, channels: 1, interleaved: true) else { return nil }
-        var asbd = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatOpus, mFormatFlags: 0, mBytesPerPacket: 0,
-                                               mFramesPerPacket: UInt32(rate / 50), mBytesPerFrame: 0, mChannelsPerFrame: 1,
-                                               mBitsPerChannel: 0, mReserved: 0)
-        guard let opus = AVAudioFormat(streamDescription: &asbd),
-              let enc = AVAudioConverter(from: pcm, to: opus),
-              let dec = AVAudioConverter(from: opus, to: pcm) else { return nil }
-        enc.bitRate = bitrate
-        pcmFormat = pcm; opusFormat = opus; encoder = enc; decoder = dec
-        lib = LibOpusDecoder(rate: Int(rate))
+        let libEncoder = LibOpusEncoder(rate: Int(rate), bitrate: bitrate)
+        let libDecoder = LibOpusDecoder(rate: Int(rate))
+        var pcmFormat: AVAudioFormat?
+        var opusFormat: AVAudioFormat?
+        var encoder: AVAudioConverter?
+        var decoder: AVAudioConverter?
+
+        if libEncoder == nil || libDecoder == nil {
+            guard let pcm = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: rate, channels: 1, interleaved: true) else { return nil }
+            var asbd = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatOpus, mFormatFlags: 0, mBytesPerPacket: 0,
+                                                   mFramesPerPacket: UInt32(rate / 50), mBytesPerFrame: 0, mChannelsPerFrame: 1,
+                                                   mBitsPerChannel: 0, mReserved: 0)
+            guard let opus = AVAudioFormat(streamDescription: &asbd) else { return nil }
+            pcmFormat = pcm
+            opusFormat = opus
+            if libEncoder == nil {
+                guard let fallback = AVAudioConverter(from: pcm, to: opus) else { return nil }
+                fallback.bitRate = bitrate
+                encoder = fallback
+            }
+            if libDecoder == nil {
+                guard let fallback = AVAudioConverter(from: opus, to: pcm) else { return nil }
+                decoder = fallback
+            }
+        }
+
+        guard libEncoder != nil || encoder != nil, libDecoder != nil || decoder != nil else { return nil }
+        self.pcmFormat = pcmFormat
+        self.opusFormat = opusFormat
+        self.encoder = encoder
+        self.decoder = decoder
+        self.libEncoder = libEncoder
+        lib = libDecoder
     }
 
     func encode(_ pcm: [Int16]) -> Data? {
-        guard !pcm.isEmpty, let buf = AVAudioPCMBuffer(pcmFormat: pcmFormat, frameCapacity: AVAudioFrameCount(pcm.count)) else { return nil }
+        guard !pcm.isEmpty else { return nil }
+        if let libEncoder {
+            let packet = libEncoder.encode(pcm)
+            return packet.isEmpty ? nil : packet
+        }
+        guard let encoder, let pcmFormat, let opusFormat,
+              let buf = AVAudioPCMBuffer(pcmFormat: pcmFormat, frameCapacity: AVAudioFrameCount(pcm.count)) else { return nil }
         buf.frameLength = AVAudioFrameCount(pcm.count)
         pcm.withUnsafeBufferPointer { buf.int16ChannelData![0].update(from: $0.baseAddress!, count: pcm.count) }
         let out = AVAudioCompressedBuffer(format: opusFormat, packetCapacity: 2, maximumPacketSize: 1500)
@@ -69,6 +103,7 @@ final class OpusCoder: VoiceCoder {
     func decode(_ data: Data) -> [Int16] {
         guard !data.isEmpty else { return [] }
         if let lib { return lib.decode(data) }
+        guard let decoder, let pcmFormat, let opusFormat else { return [] }
         let cb = AVAudioCompressedBuffer(format: opusFormat, packetCapacity: 1, maximumPacketSize: max(1, data.count))
         data.withUnsafeBytes { cb.data.copyMemory(from: $0.baseAddress!, byteCount: data.count) }
         cb.packetDescriptions?[0] = AudioStreamPacketDescription(mStartOffset: 0, mVariableFramesInPacket: 0,
@@ -90,6 +125,9 @@ final class OpusCoder: VoiceCoder {
 
 extension OpusCoder {
     func conceal() -> [Int16]? { lib.map { $0.conceal(samples: Int(rate / 50)) }.flatMap { $0.isEmpty ? nil : $0 } }
+    func recover(next packet: Data) -> [Int16]? {
+        lib.map { $0.decodeFEC(packet, samples: Int(rate / 50)) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
 }
 
 /// Two-way call audio. The engine starts when CallKit activates the audio session:
@@ -606,12 +644,21 @@ final class CallAudio: @unchecked Sendable {
         lastArrival = now
         stats.frames += 1
         if isRtc { stats.rtcFramesRx += 1 } else { stats.relayFramesRx += 1 }
-        // Frames the Android phone dropped for lateness: the decoder's concealment takes their place (up to two, as the
-        // Android phone does for the uplink). It must run before this frame is decoded: concealment continues from the
-        // last decoded frame, and the decoder then moves smoothly into this one.
+        // Fill up to two missing frames before decoding this one. For a two-frame gap, conceal first to advance the
+        // decoder, then use this packet's FEC for the final missing frame; for one, FEC is tried before concealment.
         var filled = 0
+        if missing == 2, let plc = coder.conceal() {
+            playout.push(plc, at: now, concealed: true)
+            filled += 1
+        }
         if missing > 0 && missing <= 2 {
-            for _ in 0..<missing { if let plc = coder.conceal() { playout.push(plc, at: now, concealed: true); filled += 1 } }
+            if let recovered = coder.recover(next: f.payload) {
+                playout.push(recovered, at: now, concealed: true)
+                filled += 1
+            } else if let plc = coder.conceal() {
+                playout.push(plc, at: now, concealed: true)
+                filled += 1
+            }
         }
         let pcm = coder.decode(f.payload)
         if SpeechLevel.isSpeech(pcm) { stats.speechFrames += 1 }
