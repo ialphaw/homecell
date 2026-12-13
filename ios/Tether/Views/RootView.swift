@@ -223,17 +223,12 @@ private struct LinkStatusModifier: ViewModifier {
     func body(content: Content) -> some View {
         WithPerceptionTracking {
             if #available(iOS 26.0, *) {
-                // Connected: nothing (SIMs and battery live on the Link tab). Otherwise a small capsule.
-                content
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        if model.isPaired, !model.linkState.isConnected {
-                            LinkStatePill(state: model.linkState)
-                                .padding(.top, 2)
-                                .padding(.bottom, 6)
-                                .transition(.move(edge: .top).combined(with: .opacity))
-                        }
+                // A compact capsule in the centre of the navigation bar of each tab root.
+                content.toolbar {
+                    if model.isPaired {
+                        ToolbarItem(placement: .principal) { LinkStatusBadge() }
                     }
-                    .animation(.smooth, value: model.linkState.isConnected)
+                }
             } else {
                 content.safeAreaInset(edge: .top, spacing: 0) {
                     StatusStrip()
@@ -244,32 +239,67 @@ private struct LinkStatusModifier: ViewModifier {
 
 }
 
-/// Glass capsule shown under the navigation bar while the Android phone is not connected.
-@available(iOS 26.0, *)
-private struct LinkStatePill: View {
-    let state: TetherLink.State
+/// Navigation-bar capsule: connected → each SIM's bars and network, plus battery;
+/// otherwise the link state (orange while it is coming up, red when something needs fixing).
+/// Tapping it opens the Link tab.
+private struct LinkStatusBadge: View {
+    @Environment(\.appModel) private var model
+    @Environment(\.router) private var router
 
-    var body: some View {
-        HStack(spacing: 6) {
-            if waiting {
-                ProgressView().controlSize(.mini)
-            } else {
-                Image(systemName: "exclamationmark.circle.fill")
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    @ViewBuilder private var bodyContent: some View {
+        Button {
+            router.tab = .link
+        } label: {
+            HStack(spacing: 8) {
+                if model.linkState.isConnected, let s = model.status {
+                    Circle().fill(.green).frame(width: 7, height: 7)
+                    ForEach(s.sims) { sim in SimStatus(sim: sim, showName: false) }
+                    HStack(spacing: 3) {
+                        Image(systemName: s.charging ? "battery.100.bolt" : batteryIcon(s.battery))
+                        Text("\(s.battery)%").font(.caption2.monospacedDigit())
+                    }
+                    .foregroundStyle(s.battery <= 15 && !s.charging ? Color.red : Color.secondary)
+                } else {
+                    if waiting {
+                        ProgressView().controlSize(.mini).tint(.orange)
+                    } else {
+                        Image(systemName: "exclamationmark.circle.fill")
+                    }
+                    Text(verbatim: linkStateDescription(model.linkState, isPaired: true))
+                        .font(.footnote.weight(.semibold))
+                }
             }
-            Text(verbatim: linkStateDescription(state, isPaired: true))
+            .font(.caption2)
+            .foregroundStyle(model.linkState.isConnected ? Color.primary : (waiting ? Color.orange : Color.red))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .modifier(BadgeGlass(tint: model.linkState.isConnected ? nil : (waiting ? Color.orange : Color.red)))
+            .contentTransition(.opacity)
+            .animation(.smooth, value: model.linkState)
         }
-        .font(.footnote.weight(.semibold))
-        .foregroundStyle(waiting ? Color.orange : Color.red)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .glassEffect(.regular.tint((waiting ? Color.orange : Color.red).opacity(0.12)), in: .capsule)
+        .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("link.badge")
     }
 
     private var waiting: Bool {
-        switch state {
+        switch model.linkState {
         case .connecting, .handshaking, .searching: true
         default: false
+        }
+    }
+
+    private func batteryIcon(_ p: Int) -> String {
+        switch p {
+        case ..<13: "battery.0"
+        case ..<38: "battery.25"
+        case ..<63: "battery.50"
+        case ..<88: "battery.75"
+        default: "battery.100"
         }
     }
 }
@@ -282,6 +312,19 @@ private func linkStateDescription(_ state: TetherLink.State, isPaired: Bool) -> 
     case .unauthorized: String(localized: "Bluetooth not allowed")
     case .unpaired: String(localized: "Not paired")
     case .searching: isPaired ? String(localized: "Searching…") : String(localized: "Not paired")
+    }
+}
+
+private struct BadgeGlass: ViewModifier {
+    let tint: Color?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(tint.map { .regular.tint($0.opacity(0.15)).interactive() } ?? .regular.interactive(),
+                                in: .capsule)
+        } else {
+            content.background(.thinMaterial, in: Capsule())
+        }
     }
 }
 

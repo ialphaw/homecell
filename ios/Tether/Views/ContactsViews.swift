@@ -19,7 +19,7 @@ struct ContactsView: View {
                         ForEach(model.favourites) { c in FavouriteRow(contact: c) }
                     }
                 }
-                Section(search.isEmpty && !model.favourites.isEmpty ? "All Contacts" : "") {
+                Section {
                     ForEach(filtered) { c in
                         NavigationLink {
                             ContactDetailView(contact: c)
@@ -32,6 +32,9 @@ struct ContactsView: View {
                         }
                         .accessibilityIdentifier("contact.\(c.id)")
                     }
+                } header: {
+                    // No empty header: it left a blank band under the search bar.
+                    if search.isEmpty && !model.favourites.isEmpty { Text("All Contacts") }
                 }
             }
             .listStyle(.plain)
