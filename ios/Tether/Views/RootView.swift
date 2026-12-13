@@ -223,23 +223,17 @@ private struct LinkStatusModifier: ViewModifier {
     func body(content: Content) -> some View {
         WithPerceptionTracking {
             if #available(iOS 26.0, *) {
+                // Connected: nothing (SIMs and battery live on the Link tab). Otherwise a small capsule.
                 content
-                    .navigationSubtitle(subtitle)
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if model.isPaired, !model.linkState.isConnected, model.linkState != .searching {
-                            Label {
-                                Text(verbatim: linkStateDescription(model.linkState, isPaired: model.isPaired))
-                            } icon: {
-                                Image(systemName: "exclamationmark.circle.fill")
-                            }
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(Color.red.opacity(0.1))
+                        if model.isPaired, !model.linkState.isConnected {
+                            LinkStatePill(state: model.linkState)
+                                .padding(.top, 2)
+                                .padding(.bottom, 6)
+                                .transition(.move(edge: .top).combined(with: .opacity))
                         }
                     }
+                    .animation(.smooth, value: model.linkState.isConnected)
             } else {
                 content.safeAreaInset(edge: .top, spacing: 0) {
                     StatusStrip()
@@ -248,27 +242,35 @@ private struct LinkStatusModifier: ViewModifier {
         }
     }
 
-    private var subtitle: Text {
-        var parts = [linkStateDescription(model.linkState, isPaired: model.isPaired)]
-        if let status = model.status, model.linkState.isConnected || AppModel.demoMode {
-            parts.append(contentsOf: status.sims.map(simSummary))
-            parts.append("\(status.battery)%")
+}
+
+/// Glass capsule shown under the navigation bar while the Android phone is not connected.
+@available(iOS 26.0, *)
+private struct LinkStatePill: View {
+    let state: TetherLink.State
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if waiting {
+                ProgressView().controlSize(.mini)
+            } else {
+                Image(systemName: "exclamationmark.circle.fill")
+            }
+            Text(verbatim: linkStateDescription(state, isPaired: true))
         }
-        return Text(verbatim: parts.joined(separator: " · "))
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(waiting ? Color.orange : Color.red)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .glassEffect(.regular.tint((waiting ? Color.orange : Color.red).opacity(0.12)), in: .capsule)
+        .accessibilityElement(children: .combine)
     }
 
-    private func simSummary(_ sim: SimInfo) -> String {
-        let name = sim.name.isEmpty
-            ? String.localizedStringWithFormat(String(localized: "SIM %lld"), sim.slot + 1)
-            : sim.name
-        let network: String?
-        if sim.hasService {
-            network = sim.net
-        } else {
-            network = sim.service == "emergency" ? "SOS" : String(localized: "No service")
+    private var waiting: Bool {
+        switch state {
+        case .connecting, .handshaking, .searching: true
+        default: false
         }
-        guard let network, !network.isEmpty else { return name }
-        return "\(name) \(network)"
     }
 }
 
