@@ -1,6 +1,12 @@
 import SwiftUI
 import TetherCore
 
+private struct AlphabeticalContactSection: Identifiable {
+    let title: String
+    let contacts: [Contact]
+    var id: String { title }
+}
+
 struct ContactsView: View {
     @Environment(\.appModel) private var model
     @State private var search = ""
@@ -12,31 +18,31 @@ struct ContactsView: View {
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
             List {
-                // Favourites first, as in the Phone app.
-                if search.isEmpty && !model.favourites.isEmpty {
-                    Section("Favourites") {
-                        ForEach(model.favourites) { c in FavouriteRow(contact: c) }
-                    }
-                }
-                Section {
-                    ForEach(filtered) { c in
-                        NavigationLink {
-                            ContactDetailView(contact: c)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Avatar(name: c.name, photo: c.photo, size: 36)
-                                Text(c.name)
-                                if c.starred { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow) }
+                ForEach(sections) { section in
+                    Section {
+                        ForEach(section.contacts) { contact in
+                            NavigationLink {
+                                ContactDetailView(contact: contact)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Avatar(name: contact.name, photo: contact.photo, size: 36)
+                                        .accessibilityHidden(true)
+                                    Text(contact.name)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .navigationLinkIndicatorVisibility(.hidden)
+                            .accessibilityIdentifier("contact.\(contact.id)")
                         }
-                        .accessibilityIdentifier("contact.\(c.id)")
+                    } header: {
+                        Text(section.title)
                     }
-                } header: {
-                    // No empty header: it left a blank band under the search bar.
-                    if search.isEmpty && !model.favourites.isEmpty { Text("All Contacts") }
                 }
             }
             .listStyle(.plain)
+            .listSectionIndexVisibility(.visible)
             .accessibilityIdentifier("contacts.list")
             .overlay {
                 if model.contactsSource == .iphone && model.phoneContactsAccess == .denied {
@@ -53,7 +59,11 @@ struct ContactsView: View {
                     EmptyStateView("No contacts", systemImage: "person.crop.circle")
                 }
             }
-            .searchable(text: $search, prompt: Text("Search contacts"))
+            .searchable(
+                text: $search,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: Text("Search contacts")
+            )
             .scrollDismissesKeyboard(.immediately)
             .refreshable {
                 if model.contactsSource == .iphone { model.reloadPhoneContacts() }
@@ -99,42 +109,35 @@ struct ContactsView: View {
             SearchText.matches(search, names: [c.name] + c.emails, numbers: c.phones.map(\.n))
         }
     }
-}
 
-/// A favourite: tap to call (its first number, on the SIM Link › SIM for calls picks), ⓘ for the contact.
-struct FavouriteRow: View {
-    @Environment(\.appModel) private var model
-    @State private var showingDetail = false
-    let contact: Contact
-
-    var body: some View { bodyContent }
-
-    @ViewBuilder private var bodyContent: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 12) {
-                Avatar(name: contact.name, photo: contact.photo, size: 36)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(contact.name)
-                    if let p = contact.phones.first {
-                        Text(LocalizedStringKey(p.type.capitalized)).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
+    private var sections: [AlphabeticalContactSection] {
+        var grouped: [String: [Contact]] = [:]
+        for contact in filtered {
+            let name = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let first = name.unicodeScalars.first,
+                  CharacterSet.letters.contains(first) else {
+                grouped["#", default: []].append(contact)
+                continue
             }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if let p = contact.phones.first { model.call(p.n, rememberedFor: p.n) }
-            }
-            Button { showingDetail = true } label: { Image(systemName: "info.circle") }
-                .buttonStyle(.borderless).fixedSize()
-                .accessibilityIdentifier("favourite.info.\(contact.id)")
+            grouped[String(first).uppercased(with: .current), default: []].append(contact)
         }
-        .navigationDestination(isPresented: $showingDetail) { ContactDetailView(contact: contact) }
-        .swipeActions {
-            Button { model.setStarred(contact.id, false) } label: { Label("Remove", systemImage: "star.slash") }.tint(.orange)
+        let keys = grouped.keys.sorted {
+            if $0 == "#" { return false }
+            if $1 == "#" { return true }
+            return $0.localizedStandardCompare($1) == .orderedAscending
+        }
+        return keys.map { key in
+            AlphabeticalContactSection(
+                title: key,
+                contacts: grouped[key, default: []].sorted {
+                    $0.name.localizedStandardCompare($1.name) == .orderedAscending
+                }
+            )
         }
     }
 }
+
+
 
 private struct PhoneContactEditTarget: Identifiable {
     let id: String
@@ -172,52 +175,48 @@ struct ContactDetailView: View {
         List {
             Section {
                 VStack(spacing: 16) {
-                    Avatar(name: contact.name, photo: contact.photo, size: 96)
-                    Text(contact.name).font(.title2.weight(.semibold))
+                    Avatar(name: contact.name, photo: contact.photo, size: 100)
+                    Text(contact.name)
+                        .font(.largeTitle.bold())
+                        .lineLimit(2)
                     HStack(spacing: 8) {
                         Button { start(.message) } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: "message.fill").font(.system(size: 20))
-                                Text("Message").font(.caption2).textCase(.lowercase)
+                            VStack(spacing: 4) {
+                                Image(systemName: "message.fill").font(.title3)
+                                Text("Message").font(.caption)
                             }
                             .frame(maxWidth: .infinity)
-                            .frame(height: 60)
-                            .foregroundStyle(Color.accentColor)
-                            .background(Color(.secondarySystemGroupedBackground),
-                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .padding(.vertical, 12)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.glass)
+                        .tint(.accentColor)
                         .accessibilityLabel(Text("Message"))
                         .disabled(contact.phones.isEmpty)
 
                         Button { start(.call) } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: "phone.fill").font(.system(size: 20))
-                                Text("Call").font(.caption2).textCase(.lowercase)
+                            VStack(spacing: 4) {
+                                Image(systemName: "phone.fill").font(.title3)
+                                Text("Call").font(.caption)
                             }
                             .frame(maxWidth: .infinity)
-                            .frame(height: 60)
-                            .foregroundStyle(Color.accentColor)
-                            .background(Color(.secondarySystemGroupedBackground),
-                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .padding(.vertical, 12)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.glass)
+                        .tint(.green)
                         .accessibilityLabel(Text("Call"))
                         .disabled(contact.phones.isEmpty)
 
                         if let email = contact.emails.first {
                             Button { openMail(to: email) } label: {
-                                VStack(spacing: 3) {
-                                    Image(systemName: "envelope.fill").font(.system(size: 20))
-                                    Text("Mail").font(.caption2).textCase(.lowercase)
+                                VStack(spacing: 4) {
+                                    Image(systemName: "envelope.fill").font(.title3)
+                                    Text("Mail").font(.caption)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 60)
-                                .foregroundStyle(Color.accentColor)
-                                .background(Color(.secondarySystemGroupedBackground),
-                                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .padding(.vertical, 12)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.glass)
+                            .tint(.blue)
                             .accessibilityLabel(Text("Mail"))
                         }
                     }
@@ -385,9 +384,13 @@ struct AddContactView: View {
     @Environment(\.appModel) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var phone = ""
+    @State private var phone: String
     @State private var type = "mobile"
     @State private var email = ""
+
+    init(initialPhoneNumber: String = "") {
+        _phone = State(initialValue: initialPhoneNumber)
+    }
 
     var body: some View { bodyContent }
 

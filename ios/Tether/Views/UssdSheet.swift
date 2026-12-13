@@ -79,7 +79,7 @@ struct UssdSheet: View {
                         Button {
                             model.replyUssd(reply); reply = ""
                         } label: {
-                            Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
+                            Image(systemName: "arrow.up.circle.fill").font(.title)
                                 .accessibilityLabel(Text("Send"))
                         }
                         .disabled(!UssdLine.isReply(reply.trimmingCharacters(in: .whitespaces)) || model.ussdPending || !model.linkState.isConnected)

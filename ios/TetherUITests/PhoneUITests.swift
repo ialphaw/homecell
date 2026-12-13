@@ -11,17 +11,43 @@ final class PhoneUITests: TetherUITestCase {
         openTab("Recents")
         wait(element("recents.list"))
         for id in [0, 1, 2, 3, 10, 11, 12] { wait(element("recent.\(id)"), "call \(id) missing from Recents") }
-        tap(element("recents.filter").buttons["Missed"])
+        tap(element("recents.filter"))
+        tap(button("Missed"))
         wait(element("recent.2"))
         waitGone(element("recent.0"), "Missed still shows an answered call")
-        tap(element("recents.filter").buttons["All"])
+        tap(element("recents.filter"))
+        tap(button("All"))
         wait(element("recent.0"))
+    }
+
+    func testFavouritesStripAndContactMenu() {
+        launch()
+        openTab("Recents")
+        wait(element("recents.favourites"))
+        wait(element("recents.favourite.0"))
+        XCTAssertTrue(element("recents.favourite.1").exists)
+        XCTAssertFalse(element("recents.favourite.2").exists, "a non-favourite is in the Favourites strip")
+        hold(element("recents.favourite.0"))
+        for item in ["Call", "Message", "Open Contact"] {
+            wait(button(item), "a favourite has no \(item) action")
+        }
+        tap(button("Open Contact"))
+        wait(element("contact.detail"))
+        wait(text("Sara Ahmadi"))
+    }
+
+    func testTappingAFavouriteCallsItsDefaultNumber() {
+        launch()
+        openTab("Recents")
+        tap(element("recents.favourite.0"))
+        wait(element("incall.end"), "tapping a favourite did not call its default number")
+        wait(text("Sara Ahmadi"))
     }
 
     func testRecentsDetailsMenu() {
         launch()
         openTab("Recents")
-        hold(element("recent.1"))
+        hold(scrollTo(element("recent.1")))
         for item in ["Call", "Message", "Copy", "Block this Caller", "Delete from Recents"] {
             wait(button(item), "the call's menu has no \(item)")
         }
@@ -53,7 +79,7 @@ final class PhoneUITests: TetherUITestCase {
     func testTappingACallDialsIt() {
         launch()
         openTab("Recents")
-        tap(element("recent.1"))
+        tap(scrollTo(element("recent.1")))
         wait(element("incall.end"), "tapping a call in Recents did not open the call screen")
         XCTAssertEqual(element("incall.status").label, "calling…")
         wait(text("Daniel Brooks"))
@@ -77,8 +103,26 @@ final class PhoneUITests: TetherUITestCase {
         launch()
         openTab("Keypad")
         for k in ["1", "5", "5", "5", "0", "1", "0", "1"] { tap(element("key.\(k)")) }
-        wait(text("Sara Ahmadi"), "a contact's number typed on the Keypad does not show the name")
+        let contact = wait(element("keypad.contact"), "a contact's number typed on the Keypad does not show the name")
+        XCTAssertEqual(contact.label, "Sara Ahmadi")
         XCTAssertTrue(element("keypad.call").isEnabled, "the call button is off with a number")
+    }
+    func testKeypadMatchedContactOpensContactCard() {
+        launch()
+        openTab("Keypad")
+        for k in ["1", "5", "5", "5", "0", "1", "0", "1"] { tap(element("key.\(k)")) }
+        tap(element("keypad.contact"))
+        wait(element("contact.detail"), "a matched contact's name did not open its contact card")
+        wait(text("Sara Ahmadi"))
+    }
+
+    func testKeypadUnknownNumberCanBeAdded() {
+        launch()
+        openTab("Keypad")
+        for k in ["5", "5", "5", "0", "1", "0", "4"] { tap(element("key.\(k)")) }
+        tap(element("keypad.addNumber"))
+        wait(app.navigationBars["New contact"], "Add Number did not open the contact editor")
+        XCTAssertEqual(app.textFields["Phone"].value as? String, "5550104", "the keypad number was not prefilled")
     }
 
     func testKeypadCallButtonStartsTheCallScreenAndEndReturns() {

@@ -57,7 +57,8 @@ final class EntryUITests: TetherUITestCase {
 
     func testBrokenPairingLinkSaysSo() {
         launch(["-TetherOpenURL", "tether://pair?c=abc"], linked: false)
-        wait(text("That pairing code is incomplete. Show a new code on the Android phone and scan it again."))
+        let toast = wait(element("toast.error"), "a broken pairing link did not show an error")
+        XCTAssertEqual(toast.label, "That pairing code is incomplete. Show a new code on the Android phone and scan it again.")
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 

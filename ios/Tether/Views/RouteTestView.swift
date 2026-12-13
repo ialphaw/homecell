@@ -8,7 +8,7 @@ struct RouteTestView: View {
 
     var body: some View {
         let runner = model.routeTest
-            List {
+            Form {
                 Section {
                     Text("Compares the relay WebSocket baseline with direct WebRTC and TURN-only routes.")
                         .font(.footnote)

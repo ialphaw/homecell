@@ -39,6 +39,7 @@ final class ScreenTourUITests: TetherUITestCase {
     func test02Messages() {
         launch()
         softTap(app.tabBars.buttons["Messages"])
+        sleep(1); shot("messages-list")
         softTap(conversation(1)); sleep(1); shot("messages-thread")
         launch(["-TetherDemoCompose"]); sleep(2); shot("messages-compose")
         launch(["-TetherDemoRich"]); softTap(app.tabBars.buttons["Messages"]); softTap(conversation(1)); sleep(1); shot("messages-rich")
@@ -61,13 +62,31 @@ final class ScreenTourUITests: TetherUITestCase {
     }
 
     func test05LinkStates() {
+        launch()
+        softTap(app.tabBars.buttons["Link"])
+        soft(element("link.peer"), 15)
+        sleep(2); shot("link-settings")
+        for (id, name) in [
+            ("link.calls", "link-calls"),
+            ("link.messages", "link-messages"),
+            ("link.contacts", "link-contacts"),
+            ("link.internet", "link-internet"),
+            ("link.phoneTools", "link-phone-tools"),
+            ("link.notifications", "link-notifications"),
+            ("link.callAudio", "link-call-audio"),
+            ("link.advanced", "link-advanced")
+        ] {
+            tap(scrollTo(element(id)))
+            sleep(1); shot(name)
+            goBack()
+        }
         launch(["-TetherDemoSearching"]); sleep(3); shot("link-searching")
         launch(["-TetherDemoPair"], linked: false); sleep(3); shot("link-pair")
         launch(["-TetherDemoPairManual"], linked: false); sleep(3); shot("link-pair-manual")
         launch(["-TetherDemoPhoneTools"]); sleep(3); shot("link-phone-tools")
         launch(["-TetherDemoReport"]); sleep(3); shot("link-report")
         launch(["-TetherDemoNoWifi"]); sleep(3); shot("link-nowifi")
-        launch([], linked: false); sleep(3); shot("unlinked-home")
+        launch([], linked: false); sleep(3); shot("link-onboarding")
     }
 
     func test06Persian() {
@@ -77,7 +96,59 @@ final class ScreenTourUITests: TetherUITestCase {
             let b = app.tabBars.buttons.element(boundBy: i)
             if b.exists { b.tap(); sleep(1); shot("fa-tab-\(i)") }
         }
+        softTap(app.tabBars.buttons["antenna.radiowaves.left.and.right"])
+        let internet = element("link.internet")
+        if internet.exists {
+            tap(scrollTo(internet))
+            sleep(1); shot("fa-link-internet")
+            goBack()
+        }
+
+        let tabButtons = app.tabBars.firstMatch.buttons
+        for index in 0..<tabButtons.count {
+            tabButtons.element(boundBy: index).tap()
+            if element("contacts.list").isHittable {
+                tap(scrollTo(element("contact.2")))
+                wait(element("contact.detail"))
+                sleep(1)
+                shot("fa-contact-detail")
+                goBack()
+                break
+            }
+        }
+        for index in 0..<tabButtons.count {
+            tabButtons.element(boundBy: index).tap()
+            if element("key.1").isHittable {
+                sleep(1)
+                shot("fa-keypad")
+                break
+            }
+        }
+
+        launch(["-TetherDemoMessages"], persian: true)
+        let tabs = app.tabBars.firstMatch.buttons
+        for index in 0..<tabs.count {
+            tabs.element(boundBy: index).tap()
+            if element("messages.list").waitForExistence(timeout: 2) { break }
+        }
+        sleep(1); shot("fa-messages-list")
+        softTap(conversation(1)); sleep(1); shot("fa-messages-thread")
+
+        launch(["-TetherDemoCompose"], persian: true)
+        sleep(2); shot("fa-messages-compose")
+
+        launch(["-TetherDemoRich"], persian: true)
+        if !soft(bubble(16), 2) {
+            let richTabs = app.tabBars.firstMatch.buttons
+            for index in 0..<richTabs.count {
+                richTabs.element(boundBy: index).tap()
+                if element("messages.list").waitForExistence(timeout: 2) { break }
+            }
+            softTap(conversation(1))
+        }
+        soft(bubble(16), 10); sleep(1); shot("fa-messages-rich")
         launch(["-TetherDemoCall"], persian: true); sleep(3); shot("fa-call-active")
+        launch([], linked: false, persian: true); sleep(2); shot("fa-link-onboarding")
     }
 }
 

@@ -230,6 +230,7 @@
 "Last call" = "آخرین تماس";
 "Missed Call" = "تماس بی‌پاسخ";
 "End" = "پایان";
+"End call" = "پایان تماس";
 "Answer" = "پاسخ";
 
 "Calls paused" = "تماس‌ها متوقف شد";
@@ -348,6 +349,8 @@
 "Read All" = "خواندن همه";
 "Filter" = "فیلتر";
 "All Messages" = "همهٔ پیام‌ها";
+"Known Senders" = "فرستنده‌های شناخته‌شده";
+"Unknown Senders" = "فرستنده‌های ناشناس";
 "Unread" = "خوانده‌نشده";
 "No Unread Messages" = "پیام خوانده‌نشده‌ای نیست";
 "Show earlier messages" = "نمایش پیام‌های قدیمی‌تر";
@@ -476,4 +479,19 @@
 "Declined Call" = "تماس ردشده";
 "Blocked Call" = "تماس مسدودشده";
 "Open Contact" = "باز کردن مخاطب";
+"Add Number" = "افزودن شماره";
 "Create New Contact" = "ایجاد مخاطب جدید";
+"Calls & SIMs" = "تماس‌ها و سیم‌کارت‌ها";
+"Internet & VPN" = "اینترنت و VPN";
+"Phone Tools" = "ابزارهای گوشی";
+"Notifications" = "اعلان‌ها";
+"Call Audio" = "صدای تماس";
+"Pairing" = "جفت‌سازی";
+"Encrypted Bluetooth keeps calls and texts on your devices." = "بلوتوث رمزگذاری‌شده تماس‌ها و پیامک‌ها را روی دستگاه‌های شما نگه می‌دارد.";
+"Connect the Android phone to view SIM settings." = "برای دیدن تنظیمات سیم‌کارت، گوشی اندروید را وصل کنید.";
+"Connect the Android phone to view internet settings." = "برای دیدن تنظیمات اینترنت، گوشی اندروید را وصل کنید.";
+"Connect the Android phone to use phone tools." = "برای استفاده از ابزارهای گوشی، گوشی اندروید را وصل کنید.";
+"Pair over an Internet link to set up Bark call notifications." = "برای راه‌اندازی اعلان‌های تماس Bark، از طریق اینترنت جفت‌سازی کنید.";
+"Internet pairing enables Bark call notifications." = "جفت‌سازی از طریق اینترنت، اعلان‌های تماس Bark را فعال می‌کند.";
+"Pair over an Internet link to receive call notifications when this iPhone is away from the Android phone." = "برای دریافت اعلان تماس وقتی آیفون از گوشی اندروید دور است، از طریق اینترنت جفت‌سازی کنید.";
+"Connect the Android phone to check call audio." = "برای بررسی صدای تماس، گوشی اندروید را وصل کنید.";

@@ -11,7 +11,7 @@ struct RecentsView: View {
     @State private var selection: Set<Int64> = []
     @State private var detailsNumber = ""
     @State private var showingNumberDetails = false
-
+    @State private var contactToOpen: Contact?
     private var selecting: Bool { editMode.isEditing }
     private var selectedGroups: [RecentCallsGroup] { entries.filter { selection.contains($0.id) } }
 
@@ -42,6 +42,22 @@ struct RecentsView: View {
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
             List(selection: $selection) {
+                if search.isEmpty && !selecting && !model.favourites.isEmpty {
+                    Section("Favourites") {
+                        ScrollView(.horizontal) {
+                            HStack(alignment: .top, spacing: 16) {
+                                ForEach(model.favourites) { contact in
+                                    FavouriteTile(contact: contact) { contactToOpen = $0 }
+                                }
+                            }
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 8)
+                        }
+                        .scrollIndicators(.hidden)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .accessibilityIdentifier("recents.favourites")
+                    }
+                }
                 Section {
                     ForEach(entries) { group in
                         Group {
@@ -96,16 +112,6 @@ struct RecentsView: View {
                             }
                         }
                     }
-                } header: {
-                    Picker("", selection: $missedOnly) {
-                        Text("All").tag(false)
-                        Text("Missed").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 180)
-                    .accessibilityIdentifier("recents.filter")
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
                 }
             }
             .listStyle(.plain)
@@ -154,6 +160,19 @@ struct RecentsView: View {
                         Button("Done") { finishSelecting() }
                             .fontWeight(.semibold)
                             .accessibilityIdentifier("recents.done")
+                    } else {
+                        Menu {
+                            Button { missedOnly = false } label: {
+                                if missedOnly { Text("All") } else { Label("All", systemImage: "checkmark") }
+                            }
+                            Button { missedOnly = true } label: {
+                                if missedOnly { Label("Missed", systemImage: "checkmark") } else { Text("Missed") }
+                            }
+                        } label: {
+                            Image(systemName: "line.3.horizontal.decrease")
+                        }
+                        .accessibilityLabel(Text("Filter"))
+                        .accessibilityIdentifier("recents.filter")
                     }
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
@@ -169,6 +188,9 @@ struct RecentsView: View {
             }
             .navigationDestination(isPresented: $showingNumberDetails) {
                 NumberDetailsView(number: detailsNumber)
+            }
+            .navigationDestination(item: $contactToOpen) {
+                ContactDetailView(contact: $0)
             }
             .linkStatus()
         }
@@ -249,13 +271,64 @@ struct RecentsView: View {
     }
 }
 
+private struct FavouriteTile: View {
+    @Environment(\.appModel) private var model
+    let contact: Contact
+    let openContact: (Contact) -> Void
+
+    private var defaultPhone: Phone? { contact.phones.first }
+    private var firstName: String {
+        String(contact.name.split(whereSeparator: { $0.isWhitespace }).first ?? Substring(contact.name))
+    }
+
+    var body: some View {
+        Button {
+            if let phone = defaultPhone { model.call(phone.n, rememberedFor: phone.n) }
+        } label: {
+            VStack(spacing: 4) {
+                Avatar(name: contact.name, photo: contact.photo, size: 64)
+                Text(firstName)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .frame(width: 72)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(defaultPhone == nil)
+        .accessibilityIdentifier("recents.favourite.\(contact.id)")
+        .contextMenu {
+            Button {
+                if let phone = defaultPhone { model.call(phone.n, rememberedFor: phone.n) }
+            } label: {
+                Label("Call", systemImage: "phone")
+            }
+            .disabled(defaultPhone == nil)
+            Button {
+                if let phone = defaultPhone {
+                    Router.shared.tab = .messages
+                    if let thread = model.thread(for: phone.n) { Router.shared.openThread = thread }
+                    else { Router.shared.compose(to: phone.n) }
+                }
+            } label: {
+                Label("Message", systemImage: "message")
+            }
+            .disabled(defaultPhone == nil)
+            Button { openContact(contact) } label: {
+                Label("Open Contact", systemImage: "person.crop.circle")
+            }
+        }
+    }
+}
+
 struct KeypadView: View {
     @Environment(\.appModel) private var model
     @Environment(\.router) private var router
     @State private var number = ""
     @State private var longPressedZero = false
     @State private var sub: Int?
-
+    @State private var contactToOpen: Contact?
+    @State private var addingNumber = false
     private let keys: [[(String, String)]] = [
         [("1", ""), ("2", "ABC"), ("3", "DEF")],
         [("4", "GHI"), ("5", "JKL"), ("6", "MNO")],
@@ -266,11 +339,14 @@ struct KeypadView: View {
     var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
+        let matchedContact = number.isEmpty ? nil : model.contact(for: number)
+        let canAddNumber = matchedContact == nil && !number.isEmpty
+            && !number.contains("*") && !number.contains("#") && !PhoneNumber.digits(number).isEmpty
         NavigationStack {
             VStack(spacing: 18) {
             Spacer()
             Text(number.isEmpty ? " " : model.formatted(number))
-                .font(.system(size: 36, weight: .regular, design: .rounded))
+                .font(.largeTitle.monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .environment(\.layoutDirection, .leftToRight)
                 .accessibilityIdentifier("keypad.number")
@@ -279,8 +355,17 @@ struct KeypadView: View {
                         Label("Paste", systemImage: "doc.on.clipboard")
                     }
                 }
-            if let name = model.name(for: number), !number.isEmpty {
-                Text(name).font(.subheadline).foregroundStyle(.secondary)
+            if let contact = matchedContact {
+                Button { contactToOpen = contact } label: {
+                    Text(contact.name).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("keypad.contact")
+            } else if canAddNumber {
+                Button("Add Number") { addingNumber = true }
+                    .font(.subheadline)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("keypad.addNumber")
             } else {
                 Button { if let s = UIPasteboard.general.string { number = PhoneNumber.digits(s) } } label: {
                     Label("Paste", systemImage: "doc.on.clipboard").font(.caption)
@@ -336,9 +421,21 @@ struct KeypadView: View {
             #endif
             takeRouted()
         }
-        .onChangeCompat(of: router.keypadNumber) { _ in takeRouted() }
+            .onChangeCompat(of: router.keypadNumber) { _ in takeRouted() }
             // No title, but the bar stays so the link status capsule shows here as on the other tabs.
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $contactToOpen) {
+                ContactDetailView(contact: $0)
+            }
+            .sheet(isPresented: $addingNumber) {
+                if model.contactsSource == .iphone {
+                    AppleContactEditor(identifier: nil, initialPhoneNumber: number)
+                } else {
+                    AddContactView(initialPhoneNumber: number)
+                        .environment(\.appModel, AppModel.shared)
+                        .environment(\.router, Router.shared)
+                }
+            }
             .linkStatus()
         }
     }

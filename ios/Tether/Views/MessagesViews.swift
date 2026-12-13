@@ -2,6 +2,10 @@ import SwiftUI
 import TetherCore
 
 struct MessagesView: View {
+    private enum ConversationFilter: Hashable {
+        case all, unread, known, unknown
+    }
+
     @Environment(\.appModel) private var model
     @Environment(\.router) private var router
     @State private var search = ""
@@ -12,14 +16,22 @@ struct MessagesView: View {
     @State private var blocking: String?
     @State private var editMode: EditMode = .inactive
     @State private var selection: Set<Int64> = []
-    @State private var unreadOnly = false
+    @State private var filter: ConversationFilter = .all
     @State private var confirmDeleteSelected = false
-    /// "Read All" from the row at the top of the list: asks first (it marks the texts read on the Android phone too).
     @State private var confirmReadAll = false
 
     private var selecting: Bool { editMode.isEditing }
     private var visibleConversations: [Conversation] {
-        unreadOnly ? model.conversations.filter { $0.unread > 0 } : model.conversations
+        switch filter {
+        case .all:
+            return model.conversations
+        case .unread:
+            return model.conversations.filter { $0.unread > 0 }
+        case .known:
+            return model.conversations.filter { model.contact(for: $0.address) != nil }
+        case .unknown:
+            return model.conversations.filter { model.contact(for: $0.address) == nil }
+        }
     }
     /// Only conversations that are still on screen are acted on: one deleted or filtered out meanwhile is not.
     private var selected: [Conversation] { visibleConversations.filter { selection.contains($0.thread) } }
@@ -96,19 +108,6 @@ struct MessagesView: View {
                         .accessibilityIdentifier("searchHit.\(m.id)")
                     }
                 } else {
-                    // Many unread texts (an SMS app's backlog): Read All in plain sight, not only in the Edit menu.
-                    if !selecting && model.unreadTotal > 0 {
-                        HStack {
-                            Label("\(model.unreadTotal) unread", systemImage: "envelope.badge")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                                .accessibilityIdentifier("messages.unreadCount")
-                            Spacer()
-                            Button("Read All") { confirmReadAll = true }
-                                .buttonStyle(.borderless)
-                                .font(.subheadline.weight(.semibold))
-                                .accessibilityIdentifier("messages.readAllRow")
-                        }
-                    }
                     ForEach(visibleConversations) { c in
                         NavigationLink(value: c.thread) { ConversationRow(conversation: c) }
                             .accessibilityIdentifier("conversation.\(c.thread)")
@@ -119,8 +118,8 @@ struct MessagesView: View {
                                 }
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                muteButton(c)
                                 Button(role: .destructive) { deleting = c } label: { Label("Delete", systemImage: "trash") }
-                                muteButton(c).tint(.indigo)
                             }
                             .contextMenu { conversationMenu(c) }
                     }
@@ -134,15 +133,13 @@ struct MessagesView: View {
                     EmptyStateView(model.syncing ? "Syncing…" : "No messages",
                                            systemImage: "message",
                                            description: Text(model.isPaired ? "" : "Pair with your Android phone in the Link tab."))
-                } else if unreadOnly && visibleConversations.isEmpty && search.isEmpty {
-                    EmptyStateView("No Unread Messages", systemImage: "envelope.open")
+                } else if visibleConversations.isEmpty && search.isEmpty {
+                    if filter == .unread {
+                        EmptyStateView("No Unread Messages", systemImage: "envelope.open")
+                    } else {
+                        EmptyStateView("No messages", systemImage: "message")
+                    }
                 }
-            }
-            .confirmationDialog("Mark all as read?", isPresented: $confirmReadAll, titleVisibility: .visible) {
-                Button("Read All") { model.markAllRead() }
-                    .accessibilityIdentifier("messages.readAllConfirm")
-            } message: {
-                Text("\(model.unreadTotal) unread messages will be marked as read here, on your Android phone and on your other devices.")
             }
             .confirmationDialog("\(selected.count) Selected", isPresented: $confirmDeleteSelected, titleVisibility: .visible) {
                 Button(selected.count == 1 ? LocalizedStringKey("Delete Conversation") : LocalizedStringKey("Delete \(selected.count) Conversations"),
@@ -170,10 +167,17 @@ struct MessagesView: View {
             } message: {
                 Text("You will not receive phone calls or messages from people on the block list.")
             }
+            .confirmationDialog("", isPresented: $confirmReadAll, titleVisibility: .hidden) {
+                Button("Read All") { model.markAllRead() }
+                    .accessibilityIdentifier("messages.readAllConfirm")
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("\(model.unreadTotal) unread messages will be marked as read here, on your Android phone and on your other devices.")
+            }
             .searchable(text: $search, prompt: Text("Search messages"))
             .scrollDismissesKeyboard(.immediately)
             .refreshable { model.requestSync() }
-            .navigationTitle(unreadOnly ? LocalizedStringKey("Unread") : LocalizedStringKey("Messages"))
+            .navigationTitle(filter == .unread ? LocalizedStringKey("Unread") : LocalizedStringKey("Messages"))
             .navigationBarTitleDisplayMode(.large)
             .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
             .toolbar {
@@ -186,15 +190,28 @@ struct MessagesView: View {
                         .accessibilityIdentifier("messages.selectAll")
                     } else {
                         Menu {
+                            Button { filter = .all } label: {
+                                Label("All Messages", systemImage: filter == .all ? "checkmark" : "message")
+                            }
+                            Button { filter = .unread } label: {
+                                Label("Unread", systemImage: filter == .unread ? "checkmark" : "message.badge")
+                            }
+                            Button { filter = .known } label: {
+                                Label("Known Senders", systemImage: filter == .known ? "checkmark" : "person.crop.circle")
+                            }
+                            Button { filter = .unknown } label: {
+                                Label("Unknown Senders", systemImage: filter == .unknown ? "checkmark" : "questionmark.circle")
+                            }
+                            Divider()
+                            Button { confirmReadAll = true } label: { Label("Read All", systemImage: "envelope.open") }
+                                .disabled(model.unreadTotal == 0)
                             Button { startSelecting() } label: { Label("Select Messages", systemImage: "checkmark.circle") }
                                 .disabled(model.conversations.isEmpty)
-                            Button { model.markAllRead() } label: { Label("Read All", systemImage: "envelope.open") }
-                                .disabled(model.unreadTotal == 0)
-                            Picker("Filter", selection: $unreadOnly) {
-                                Label("All Messages", systemImage: "message").tag(false)
-                                Label("Unread", systemImage: "message.badge").tag(true)
-                            }
-                        } label: { Text("Edit") }
+                        } label: {
+                            Label("Filter", systemImage: "line.3.horizontal.decrease")
+                                .labelStyle(.iconOnly)
+                        }
+                        .accessibilityLabel(Text("Filter"))
                         .accessibilityIdentifier("messages.edit")
                     }
                 }
@@ -205,6 +222,7 @@ struct MessagesView: View {
                     } else {
                         Button { hideKeyboard(); composing = true } label: { Image(systemName: "square.and.pencil") }
                             .disabled(!model.linkState.isConnected)
+                            .accessibilityLabel(Text("New message"))
                             .accessibilityIdentifier("messages.compose")
                     }
                 }
@@ -273,13 +291,15 @@ struct ConversationRow: View {
 
     @ViewBuilder private var bodyContent: some View {
         HStack(spacing: 10) {
-            Avatar(name: model.displayName(conversation.address), photo: model.photo(for: conversation.address), size: 46)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
-                    HStack(spacing: 5) {
-                        Circle().fill(conversation.unread > 0 ? Color.blue : Color.clear).frame(width: 8, height: 8)
-                        Text(model.displayName(conversation.address)).font(.body.weight(.semibold)).lineLimit(1)
-                    }
+            Circle()
+                .fill(conversation.unread > 0 ? Color.blue : Color.clear)
+                .frame(width: 8, height: 8)
+            Avatar(name: model.displayName(conversation.address), photo: model.photo(for: conversation.address), size: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(model.displayName(conversation.address))
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
                     if model.isMuted(conversation.thread) {
                         Image(systemName: "moon.fill").font(.caption).foregroundStyle(.secondary)
                             .accessibilityLabel(Text("Alerts hidden"))
@@ -288,23 +308,22 @@ struct ConversationRow: View {
                         Image(systemName: "hand.raised.fill").font(.caption).foregroundStyle(.secondary)
                             .accessibilityLabel(Text("Blocked"))
                     }
-                    Spacer()
-                    Text(shortTime(conversation.last.date)).font(.subheadline).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Text(shortTime(conversation.last.date))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
                 }
-                HStack(alignment: .top, spacing: 6) {
-                    Text(MessageText.plain(conversation.last.body)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                    Spacer(minLength: 0)
-                    if let sim = model.simName(conversation.last.sub) {
-                        Label(sim, systemImage: "simcard")
-                            .font(.caption2).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .topLeading)
+                Text(MessageText.plain(conversation.last.body))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 2)
         .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 14))
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 69 }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 80 }
     }
 }
 
@@ -353,13 +372,13 @@ struct ThreadView: View {
         for (i, m) in msgs.enumerated() {
             let prev = i > 0 ? msgs[i - 1] : nil
             let next = i + 1 < msgs.count ? msgs[i + 1] : nil
-            let gap: Int64 = 15 * 60_000
-            // With two SIMs the line above a run says which SIM it is on, and a change of SIM starts a new run.
+            let groupGap: Int64 = 60 * 60_000
+            // A SIM change starts a new run even when the messages are close together.
             let sim = model.simName(m.sub)
             let simChanged = sim != nil && prev != nil && prev!.sub != m.sub
-            let header = (prev == nil || m.date - prev!.date > gap || simChanged)
+            let header = (prev == nil || m.date - prev!.date > groupGap || simChanged)
                 ? transcriptTime(m.date) + (sim.map { " · \($0)" } ?? "") : nil
-            let tail = next == nil || next!.incoming != m.incoming || next!.date - m.date > gap
+            let tail = next == nil || next!.incoming != m.incoming || next!.date - m.date > groupGap
             var status: String?
             if m.box == 5 { status = String(localized: "Not Delivered") }
             else if m.box == 4 || m.box == 6 { status = String(localized: "Sending…") }
@@ -421,7 +440,8 @@ struct ThreadView: View {
                     }
                     ForEach(all[window]) { r in
                         if let h = r.header {
-                            Text(h).font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                            Text(h).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
                                 .padding(.top, 14).padding(.bottom, 6)
                         }
                         Bubble(message: r.message, tail: r.tail, reactions: reacted.reactions[r.message.id] ?? [],
@@ -449,6 +469,7 @@ struct ThreadView: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
             }
             .accessibilityIdentifier("thread.transcript")
+            .defaultScrollAnchor(.bottom)
             .bottomAnchoredCompat(proxy, last: reacted.messages.isEmpty ? nil : ThreadView.endID)
             .scrollDismissesKeyboard(.interactively)
             // A new text, a sent text taking its place from the Android phone (same count, new id) or its status changing:
@@ -493,9 +514,20 @@ struct ThreadView: View {
                 } else {
                     Button { showingAddressDetails = true } label: {
                         VStack(spacing: 1) {
-                            Avatar(name: name, photo: model.photo(for: address), size: 26)
-                            Text(name).font(.caption2).lineLimit(1)
+                            Avatar(name: name, photo: model.photo(for: address), size: 36)
+                            HStack(spacing: 2) {
+                                Text(name)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Image(systemName: "chevron.forward")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .lineLimit(1)
+                            .frame(maxWidth: 180)
                         }
+                        .frame(maxWidth: 180)
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
@@ -719,13 +751,14 @@ struct Bubble: View {
             HStack(spacing: 0) {
                 if mine { Spacer(minLength: 60) }
                 Text(rich.text)
+                    .font(.body)
                     // The text's own direction (Persian / English) decides its alignment, whatever the app language.
                     .environment(\.layoutDirection, rich.parsed.rightToLeft ? .rightToLeft : .leftToRight)
                     .multilineTextAlignment(.leading)
                     .tint(mine ? .white : Color("AccentColor"))
                     .padding(.horizontal, 13).padding(.vertical, 8)
                     .foregroundStyle(mine ? .white : .primary)
-                    .background(mine ? Color.green : Color(.systemGray5), in: BubbleShape(mine: onRight, tail: tail))
+                    .background(mine ? Color.green : Color(.secondarySystemBackground), in: BubbleShape(mine: onRight, tail: tail))
                     .contentShape(.contextMenuPreview, BubbleShape(mine: onRight, tail: false))
                     .environment(\.openURL, OpenURLAction { url in handle(url) })
                     // Double tap, as in Messages; simultaneous so links in the bubble keep working.
@@ -959,6 +992,49 @@ private struct ReactionBadge: View {
     }
 }
 
+private struct MessageInputBar: View {
+    @Environment(\.appModel) private var model
+    let address: String
+    @Binding var text: String
+    @Binding var sub: Int?
+    var focused: FocusState<Bool>.Binding
+    let fieldIdentifier: String
+    let onSend: () -> Void
+    @ScaledMetric(relativeTo: .body) private var sendButtonSize: CGFloat = 34
+
+    private var canSend: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.linkState.isConnected && !address.isEmpty
+    }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            SimPicker(sub: $sub).padding(.bottom, 3)
+            HStack(alignment: .bottom, spacing: 4) {
+                TextField("Text Message · SMS", text: $text, axis: .vertical)
+                    .font(.body)
+                    .lineLimit(1...6)
+                    .focused(focused)
+                    .accessibilityIdentifier(fieldIdentifier)
+                    .padding(.leading, 12).padding(.vertical, 7)
+                Button(action: onSend) {
+                    Image(systemName: "arrow.up")
+                        .font(.body.weight(.semibold))
+                        .frame(width: sendButtonSize, height: sendButtonSize)
+                        .foregroundStyle(.white)
+                        .background(canSend ? Color.green : Color(.systemGray3), in: Circle())
+                }
+                .disabled(!canSend)
+                .padding(.trailing, 4).padding(.bottom, 4)
+                .accessibilityLabel(Text("Send"))
+                .accessibilityIdentifier(fieldIdentifier == "thread.composer" ? "thread.send" : "compose.send")
+            }
+            .glassEffect(.regular, in: .capsule)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.bar)
+    }
+}
+
 struct ComposeView: View {
     @Environment(\.appModel) private var model
     var initialTo = ""
@@ -969,60 +1045,89 @@ struct ComposeView: View {
     @State private var sub: Int?
     /// The SIM button was used here: the number typed afterwards no longer changes the SIM.
     @State private var simPicked = false
-    private enum Field { case to, message }
-    @FocusState private var field: Field?
+    @FocusState private var toFocused: Bool
+    @FocusState private var messageFocused: Bool
+
+    private var canSend: Bool {
+        !to.isEmpty && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.linkState.isConnected
+    }
 
     var body: some View { bodyContent }
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
-                    // Name or number (suggestions search both); Return moves on to the message.
-                    TextField("To", text: $to).keyboardType(.namePhonePad).textContentType(.telephoneNumber)
-                        .autocorrectionDisabled().focused($field, equals: .to)
-                        .accessibilityIdentifier("compose.to")
-                        .submitLabel(.next).onSubmit { field = .message }
+                    HStack(spacing: 8) {
+                        Text("To").foregroundStyle(.secondary)
+                        TextField("", text: $to)
+                            .keyboardType(.namePhonePad)
+                            .textContentType(.telephoneNumber)
+                            .autocorrectionDisabled()
+                            .focused($toFocused)
+                            .accessibilityIdentifier("compose.to")
+                            .submitLabel(.next)
+                            .onSubmit { toFocused = false; messageFocused = true }
+                    }
+                    .listRowSeparator(.hidden)
                     if !to.isEmpty {
                         ForEach(suggestions, id: \.1) { name, number in
-                            Button { to = number; field = .message } label: {
-                                VStack(alignment: .leading) { Text(name); Text(model.formatted(number)).font(.caption).foregroundStyle(.secondary) }
+                            Button {
+                                to = number
+                                toFocused = false
+                                messageFocused = true
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(name)
+                                    Text(model.formatted(number)).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             .accessibilityIdentifier("compose.suggestion.\(number)")
                         }
                     }
                 }
-                Section {
-                    TextField("Message", text: $text, axis: .vertical).lineLimit(3...8).focused($field, equals: .message)
-                        .accessibilityIdentifier("compose.body")
-                    SimPicker(sub: Binding(get: { sub }, set: { sub = $0; simPicked = true }))
-                }
             }
+            .listStyle(.plain)
             .scrollDismissesKeyboard(.interactively)
-            .keyboardDoneButton()
-            // The number of an existing conversation starts on that conversation's SIM, any other on Link › SIM for texts.
-            .onChangeCompat(of: to) { n in if !simPicked { sub = model.preferredSim(for: n) } }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                MessageInputBar(
+                    address: to,
+                    text: $text,
+                    sub: Binding(get: { sub }, set: { sub = $0; simPicked = true }),
+                    focused: $messageFocused,
+                    fieldIdentifier: "compose.body",
+                    onSend: send
+                )
+            }
+            .onChangeCompat(of: to) { n in
+                if !simPicked { sub = model.preferredSim(for: n) }
+            }
             .navigationTitle("New message")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") {
-                        model.sendSms(to: to, body: text, sub: sub)
-                        // The conversation keeps the SIM this first text used, as one chosen in the conversation does.
-                        if simPicked { model.setPreferredSim(sub, for: to) }
-                        done(model.thread(for: to))
-                    }
-                    .disabled(to.isEmpty || text.isEmpty)
+                    Button("Send", action: send)
+                        .disabled(!canSend)
                 }
             }
             .onAppear {
                 if to.isEmpty { to = initialTo }
                 sub = model.preferredSim(for: to)
                 if text.isEmpty { text = initialBody }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { field = to.isEmpty ? .to : .message }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    if to.isEmpty { toFocused = true } else { messageFocused = true }
+                }
             }
         }
+    }
+
+    private func send() {
+        guard canSend else { return }
+        model.sendSms(to: to, body: text, sub: sub)
+        // The conversation keeps the SIM this first text used, as one chosen in the conversation does.
+        if simPicked { model.setPreferredSim(sub, for: to) }
+        done(model.thread(for: to))
     }
 
     private var suggestions: [(String, String)] {
@@ -1053,39 +1158,19 @@ struct ThreadComposer: View {
     @Binding var sub: Int?
     @State private var text = ""
 
-    private var canSend: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.linkState.isConnected && !address.isEmpty
-    }
-
     var body: some View { bodyContent }
 
     private var bodyContent: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            SimPicker(sub: $sub)
-                .padding(.bottom, 3)
-            HStack(alignment: .bottom, spacing: 4) {
-                TextField("Text Message · SMS", text: $text, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused(focused)
-                    .accessibilityIdentifier("thread.composer")
-                    .padding(.leading, 12).padding(.vertical, 7)
-                Button {
-                    model.sendSms(to: address, body: text, sub: sub)
-                    text = ""
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 28))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, canSend ? Color.green : Color(.systemGray3))
-                }
-                .disabled(!canSend)
-                .padding(.trailing, 3).padding(.bottom, 3)
-                .accessibilityLabel(Text("Send"))
-                .accessibilityIdentifier("thread.send")
-            }
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color(.separator), lineWidth: 1))
+        MessageInputBar(
+            address: address,
+            text: $text,
+            sub: $sub,
+            focused: focused,
+            fieldIdentifier: "thread.composer"
+        ) {
+            model.sendSms(to: address, body: text, sub: sub)
+            text = ""
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(.bar)
         .onAppear { text = model.draft(for: address) }
         .onDisappear { model.setDraft(text, for: address) }
     }

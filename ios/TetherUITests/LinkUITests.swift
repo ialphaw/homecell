@@ -10,15 +10,23 @@ final class LinkUITests: TetherUITestCase {
         wait(element("link.list"))
         wait(text("Connected over L2CAP"), "no link state")
         wait(text("Battery"), "no Phone section")
+        tap(scrollTo(element("link.internet")))
         for s in ["Mobile data", "Wi-Fi hotspot", "Bluetooth tethering", "Airplane mode"] {
             let toggle = scrollTo(app.switches[s])
             XCTAssertTrue(toggle.isEnabled, "\(s) is off while linked")
         }
         scrollTo(app.switches["Share VPN"])
+        goBack()
+        tap(scrollTo(element("link.contacts")))
         scrollTo(app.switches["Show calls in the Phone app"])
+        goBack()
+        tap(scrollTo(element("link.calls")))
         scrollTo(element("link.blocked"))
-        tap(scrollTo(element("link.advanced")))
+        goBack()
+        tap(scrollTo(element("link.callAudio")))
         XCTAssertTrue(scrollTo(element("link.audioHelper")).label.contains("Audio helper"))
+        goBack()
+        tap(scrollTo(element("link.advanced")))
         scrollTo(element("link.log"))
         scrollTo(element("link.report"))
         scrollTo(element("link.pairAgain"))
@@ -28,6 +36,7 @@ final class LinkUITests: TetherUITestCase {
     func testDataSimAndNetworkPickers() {
         launch()
         openTab("Link")
+        tap(scrollTo(element("link.internet")))
         let sim = scrollTo(element("link.dataSim"))
         XCTAssertTrue(sim.isEnabled)
         XCTAssertTrue(scrollTo(element("link.network.0")).isEnabled)
@@ -37,6 +46,7 @@ final class LinkUITests: TetherUITestCase {
     func testSimForCallsSetting() {
         launch()
         openTab("Link")
+        tap(scrollTo(element("link.calls")))
         let row = scrollTo(element("link.callSim"))
         XCTAssertTrue(row.isEnabled)
         XCTAssertTrue(row.label.contains("Phone's default") || (row.value as? String) == "Phone's default", "\(row.label)")
@@ -46,6 +56,7 @@ final class LinkUITests: TetherUITestCase {
     func testSimForTextsSetting() {
         launch()
         openTab("Link")
+        tap(scrollTo(element("link.messages")))
         let row = scrollTo(element("link.textSim"))
         XCTAssertTrue(row.isEnabled)
         XCTAssertTrue(row.label.contains("Phone's default") || (row.value as? String) == "Phone's default", "\(row.label)")
@@ -54,13 +65,14 @@ final class LinkUITests: TetherUITestCase {
     func testShareVPNShowsTheProxySteps() {
         launch()
         openTab("Link")
+        tap(scrollTo(element("link.internet")))
         tap(scrollTo(button("Use it on this iPhone")))
         scrollTo(text("http://10.123.181.251:8118/proxy.pac"))
     }
 
     func testPhoneTools() {
         launch(["-TetherDemoPhoneTools"])
-        wait(element("link.list"))
+        wait(app.navigationBars["Phone Tools"], "the Phone Tools subpage did not open")
         scrollTo(text("Your balance is 12.40. Valid until 30 Dec."))
         let code = scrollTo(app.textFields["*123#"])
         let send = app.buttons.matching(NSPredicate(format: "label == 'Send'")).firstMatch
@@ -75,7 +87,7 @@ final class LinkUITests: TetherUITestCase {
     func testCallAudioSection() {
         launch()
         openTab("Link")
-        tap(scrollTo(element("link.advanced")))
+        tap(scrollTo(element("link.callAudio")))
         XCTAssertTrue(scrollTo(element("link.audioHelper")).label.contains("Audio helper"))
         scrollTo(element("link.phoneMic"))
         XCTAssertTrue(scrollTo(button("Run call-audio self-test")).isEnabled)
@@ -84,6 +96,7 @@ final class LinkUITests: TetherUITestCase {
     func testFirstCallRecordsOnlyTheChecksYouConfirm() {
         launch()
         openTab("Link")
+        tap(scrollTo(element("link.callAudio")))
         tap(scrollTo(element("link.firstCall")))
         wait(text("The audio helper is running. Try a call to check audio in both directions."))
         func confirm(_ id: Int) {
@@ -112,6 +125,7 @@ final class LinkUITests: TetherUITestCase {
     func testFirstCallExplainsMissingWiFiInPersian() {
         launch(["-TetherDemoNoWifi"], persian: true)
         openTab("اتصال")
+        tap(scrollTo(element("link.callAudio")))
         tap(scrollTo(element("link.firstCall")))
         wait(app.navigationBars["آزمایش اولین تماس"])
         wait(text("برای راه‌اندازی ابزار کمکی صدا، گوشی سیم‌کارت‌دار را به وای‌فای وصل کنید."))
@@ -124,6 +138,7 @@ final class LinkUITests: TetherUITestCase {
     func testBlockedContactsList() {
         launch()
         openTab("Link")
+        tap(scrollTo(element("link.calls")))
         tap(scrollTo(element("link.blocked")))
         wait(app.navigationBars["Blocked Contacts"])
         wait(text("Bank"), "a blocked contact is missing")
@@ -241,7 +256,9 @@ final class LinkUITests: TetherUITestCase {
     }
 
     func testSwitchesOffWhenNotLinked() {
-        launch(linked: false)
+        launch(["-TetherDemoSearching"])
+        openTab("Link")
+        tap(scrollTo(element("link.internet")))
         let data = scrollTo(app.switches["Mobile data"])
         XCTAssertFalse(data.isEnabled, "Mobile data can be switched without the Android phone")
     }

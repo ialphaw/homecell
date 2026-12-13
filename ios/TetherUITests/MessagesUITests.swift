@@ -29,6 +29,16 @@ final class MessagesUITests: TetherUITestCase {
         wait(bubble(7), "the second conversation did not open")
     }
 
+    func testThreadHeaderIsCenteredAndStacked() {
+        launch()
+        openMessages()
+        tap(conversation(1))
+
+        let header = wait(element("thread.title"))
+        XCTAssertLessThanOrEqual(abs(header.frame.midX - app.frame.midX), 2, "the thread title should be centered in the navigation bar")
+        XCTAssertGreaterThan(header.frame.height, 45, "the avatar should be stacked above the name")
+    }
+
     /// The SIM button starts on the SIM the other side last wrote to: thread 5's texts came in on SIM 2 ("Work"),
     /// thread 1's on SIM 1 ("Personal").
     func testAConversationStartsOnTheSimTheLastTextCameIn() {
@@ -120,34 +130,80 @@ final class MessagesUITests: TetherUITestCase {
         tap(button("All Messages"))
         wait(conversation(1), "All Messages did not bring the read conversations back")
     }
+    func testKnownAndUnknownSenderFilters() {
+        launch()
+        openMessages()
+        tap(element("messages.edit"))
+        tap(button("Known Senders"))
+        wait(conversation(1), "a known sender was hidden")
+        XCTAssertFalse(conversation(6).exists, "an unknown sender appeared in Known Senders")
+        tap(element("messages.edit"))
+        tap(button("Unknown Senders"))
+        wait(conversation(6), "the unknown sender was hidden")
+        XCTAssertFalse(conversation(1).exists, "a known sender appeared in Unknown Senders")
+    }
+
 
     func testReadAllMarksEverythingRead() {
         launch()
         openMessages()
         tap(element("messages.edit"))
         tap(button("Read All"))
+        wait(text("3 unread messages will be marked as read here, on your Android phone and on your other devices."))
+        tap(element("messages.readAllConfirm"))
         tap(element("messages.edit"))
         tap(button("Unread"))
         wait(text("No Unread Messages"), "Read All left unread conversations")
     }
 
-    /// The unread row at the top of the list: Read All in plain sight, asked first, then nothing is unread and the row goes.
-    func testUnreadRowReadAllAsksThenMarksEverythingRead() {
+    /// Read All is in the filter menu, not a row above the conversation list.
+    func testReadAllLivesInFilterMenuWithoutUnreadHeader() {
         launch()
         openMessages()
-        // By its text: on iOS 26 the identifier also matched a row's "Mark Unread" action.
-        let unreadRow = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^[0-9]+ unread$")).firstMatch
-        wait(unreadRow, "no unread row while conversations are unread")
-        tap(button("messages.readAllRow"))
-        // Dismissed (Cancel, or a tap outside on iOS 26+): everything stays unread.
-        dismissDialog(element("messages.readAllConfirm"))
-        XCTAssertTrue(unreadRow.exists, "Cancel marked them read")
-        tap(button("messages.readAllRow"))
-        tap(wait(element("messages.readAllConfirm"), "Read All did not ask"))
-        waitGone(unreadRow, "the unread row stayed after Read All")
+        let unreadHeader = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^[0-9]+ unread$")).firstMatch
+        XCTAssertFalse(unreadHeader.exists, "the list should not have a separate unread header")
+
+        tap(element("messages.edit"))
+        tap(button("Read All"))
+        wait(text("3 unread messages will be marked as read here, on your Android phone and on your other devices."))
+        dismissDialog(button("Read All"))
+
         tap(element("messages.edit"))
         tap(button("Unread"))
-        wait(text("No Unread Messages"), "Read All left unread conversations")
+        wait(conversation(2), "dismissing the confirmation marked conversations read")
+        XCTAssertTrue(conversation(3).exists)
+        XCTAssertTrue(conversation(4).exists)
+
+        tap(element("messages.edit"))
+        tap(button("Read All"))
+        wait(text("3 unread messages will be marked as read here, on your Android phone and on your other devices."))
+        tap(element("messages.readAllConfirm"))
+        wait(text("No Unread Messages"), "confirming Read All left unread conversations")
+    }
+
+    func testRichTextConversationOpensAtItsNewestMessage() {
+        launch(["-TetherDemoRich"])
+        let newest = wait(bubble(22), "the latest rich-text message did not show")
+        let transcript = element("thread.transcript")
+        let sentStatus = wait(text("Sent as Text Message"))
+
+        XCTAssertTrue(newest.isHittable, "the latest rich-text message is not on screen")
+        XCTAssertGreaterThan(newest.frame.midY, transcript.frame.midY, "the latest rich-text message is not in the lower half")
+        XCTAssertLessThan(transcript.frame.maxY - newest.frame.maxY, 140, "there is blank space below the latest rich-text message")
+        XCTAssertTrue(sentStatus.isHittable, "the latest message's sent status is obscured by the composer")
+        XCTAssertLessThanOrEqual(sentStatus.frame.maxY, transcript.frame.maxY + 1, "the newest message's sent status is below the transcript viewport")
+    }
+
+    func testDraggingThreadDismissesKeyboard() {
+        launch(["-TetherDemoLongThread"])
+        tap(element("thread.composer"))
+        let keyboard = app.keyboards.firstMatch
+        wait(keyboard, "the thread composer did not show the keyboard")
+        let transcript = element("thread.transcript")
+        let from = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.25))
+        let to = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.75))
+        from.press(forDuration: 0.02, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.05)
+        waitGone(keyboard, "dragging the conversation did not dismiss the keyboard")
     }
 
     /// A long conversation opens at its newest message, not on a blank screen past the end (owner, 2026-12-01).

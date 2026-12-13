@@ -453,30 +453,4 @@ struct KeypadPad: View {
     }
 }
 
-/// Green strip on top of the app while a call runs with the call screen hidden.
-struct ReturnToCallBanner: View {
-    @Environment(\.appModel) private var model
 
-    var body: some View { bodyContent }
-
-    @ViewBuilder private var bodyContent: some View {
-        if let call = model.callScreen, !model.showCallScreen, call.state != "ended" {
-            Button {
-                model.callScreenDismissed = false
-                model.showCallScreen = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "phone.fill")
-                    Text("Touch to return to call").font(.footnote.weight(.semibold))
-                    Spacer()
-                    CallStatusText(call: call).font(.footnote)
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(Color.green)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("call.return")
-        }
-    }
-}

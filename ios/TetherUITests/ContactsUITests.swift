@@ -1,18 +1,26 @@
 import XCTest
 
-/// Contacts: the list, Favourites, a contact's page and its actions, the + menu, New contact, Edit contact.
+/// Contacts: alphabetical list, a contact's page and its actions, the + menu, New contact, Edit contact.
 /// Demo contacts: 0 Sara Ahmadi and 1 Daniel Brooks (favourites), 2 Nima, 3 Bank (blocked number), 50 Bank Mellat.
 final class ContactsUITests: TetherUITestCase {
 
-    func testListAndFavourites() {
+    func testAlphabeticalListWithoutFavourites() {
         launch()
         openTab("Contacts")
         wait(element("contacts.list"))
-        wait(text("Favourites"), "no Favourites section")
-        wait(element("favourite.info.0"))
-        XCTAssertTrue(element("favourite.info.1").exists)
-        XCTAssertFalse(element("favourite.info.2").exists, "a contact that is not starred is a favourite")
         for id in [0, 1, 2, 3, 50] { wait(element("contact.\(id)"), "contact \(id) missing") }
+        for letter in ["B", "D", "N", "S"] { wait(text(letter), "the \(letter) section is missing") }
+        XCTAssertFalse(text("Favourites").exists, "Favourites belong on Recents, not Contacts")
+
+        let orderedRows = [3, 50, 1, 2, 0].map { element("contact.\($0)").frame.minY }
+        XCTAssertEqual(orderedRows, orderedRows.sorted(), "contacts are not alphabetized")
+    }
+
+    func testSearchIsVisibleAtTopOfContacts() {
+        launch()
+        openTab("Contacts")
+        let search = wait(app.searchFields.firstMatch, "Contacts search is not visible")
+        XCTAssertTrue(search.isHittable)
     }
 
     func testOpenAContact() {
@@ -47,14 +55,6 @@ final class ContactsUITests: TetherUITestCase {
         wait(element("incall.end"), "choosing a SIM did not start the call")
     }
 
-    func testFavouriteInfoOpensTheContact() {
-        launch()
-        openTab("Contacts")
-        tap(element("favourite.info.0"))
-        wait(element("contact.detail"))
-        wait(text("Sara Ahmadi"))
-        XCTAssertEqual(element("contact.star").label, "Remove from Favourites")
-    }
 
     func testMessageFromAContactOpensItsConversation() {
         launch()
@@ -86,7 +86,6 @@ final class ContactsUITests: TetherUITestCase {
         field.typeText("Dan")
         wait(element("contact.1"))
         XCTAssertFalse(element("contact.2").exists, "search shows a contact that does not match")
-        XCTAssertFalse(text("Favourites").exists, "Favourites stay while searching")
     }
 
     func testPlusMenuOffersNewContactAndImport() {

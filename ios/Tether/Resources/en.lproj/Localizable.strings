@@ -1,4 +1,6 @@
 /* English is the development language: keys are the English text. */
+"Known Senders" = "Known Senders";
+"Unknown Senders" = "Unknown Senders";
 "Code %@" = "Code %@";
 
 "Relay" = "Relay";
@@ -83,6 +85,29 @@
 "Incoming Call" = "Incoming Call";
 "Outgoing Call" = "Outgoing Call";
 "Declined Call" = "Declined Call";
+"End call" = "End call";
+"Mute" = "Mute";
+"On" = "On";
+"Off" = "Off";
+"Move here" = "Move here";
+"Call ended" = "Call ended";
 "Blocked Call" = "Blocked Call";
 "Open Contact" = "Open Contact";
 "Create New Contact" = "Create New Contact";
+"Favourites" = "Favourites";
+"Filter" = "Filter";
+"Add Number" = "Add Number";
+"Calls & SIMs" = "Calls & SIMs";
+"Internet & VPN" = "Internet & VPN";
+"Phone Tools" = "Phone Tools";
+"Notifications" = "Notifications";
+"Call Audio" = "Call Audio";
+"Pairing" = "Pairing";
+"Encrypted Bluetooth keeps calls and texts on your devices." = "Encrypted Bluetooth keeps calls and texts on your devices.";
+"Connect the Android phone to view SIM settings." = "Connect the Android phone to view SIM settings.";
+"Connect the Android phone to view internet settings." = "Connect the Android phone to view internet settings.";
+"Connect the Android phone to use phone tools." = "Connect the Android phone to use phone tools.";
+"Pair over an Internet link to set up Bark call notifications." = "Pair over an Internet link to set up Bark call notifications.";
+"Internet pairing enables Bark call notifications." = "Internet pairing enables Bark call notifications.";
+"Pair over an Internet link to receive call notifications when this iPhone is away from the Android phone." = "Pair over an Internet link to receive call notifications when this iPhone is away from the Android phone.";
+"Connect the Android phone to check call audio." = "Connect the Android phone to check call audio.";

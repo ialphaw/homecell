@@ -23,56 +23,38 @@ struct RootView: View {
         @Bindable var router = router
         @Bindable var model = model
         let hasCall = model.callScreen != nil
+        let hasBottomAccessory = hasCall || !model.remoteCalls.isEmpty
         let showCall = model.showCallScreen && hasCall
         let showUssd = model.showUssd   // read here, like showCall: the sheet follows it
         let pairReq = router.pairRequest
         let dialReq = router.dialRequest
         let pendingAlert: PendingAlert? = pairReq.map(PendingAlert.pair) ?? dialReq.map(PendingAlert.dial)
-        VStack(spacing: 0) {
-            ReturnToCallBanner()
-            RemoteCallBanner()
-            TabView(selection: $router.tab) {
+        TabView(selection: $router.tab) {
+            Tab("Recents", systemImage: "clock", value: Router.Tab.recents) {
                 RecentsView()
-                    .tabItem { Label("Recents", systemImage: "clock") }
-                    .badge(model.missedCount)
-                    .tag(Router.Tab.recents)
+            }
+            .badge(model.missedCount)
+            Tab("Contacts", systemImage: "person.crop.circle", value: Router.Tab.contacts) {
                 ContactsView()
-                    .tabItem { Label("Contacts", systemImage: "person.crop.circle") }
-                    .tag(Router.Tab.contacts)
+            }
+            Tab("Keypad", systemImage: "circle.grid.3x3.fill", value: Router.Tab.keypad) {
                 KeypadView()
-                    .tabItem { Label("Keypad", systemImage: "circle.grid.3x3.fill") }
-                    .tag(Router.Tab.keypad)
+            }
+            Tab("Messages", systemImage: "message", value: Router.Tab.messages) {
                 MessagesView()
-                    .tabItem { Label("Messages", systemImage: "message") }
-                    .badge(model.unreadTotal)
-                    .tag(Router.Tab.messages)
+            }
+            .badge(model.unreadTotal)
+            Tab("Link", systemImage: "antenna.radiowaves.left.and.right", value: Router.Tab.link) {
                 LinkView()
-                    .tabItem { Label("Link", systemImage: "antenna.radiowaves.left.and.right") }
-                    .tag(Router.Tab.link)
             }
         }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .modifier(TabViewBottomAccessoryModifier(isEnabled: hasBottomAccessory))
         .overlay(alignment: .bottom) {
-            if let err = model.lastError {
-                Text(err)
-                    .font(.footnote)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .foregroundStyle(.primary)
-                    .background(.regularMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-                    .padding(.bottom, 64)
-                    .onTapGesture { model.lastError = nil }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if let n = model.notice {
-                Label(n, systemImage: "checkmark.circle.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-                    .padding(.bottom, 64)
+            if model.lastError != nil || model.notice != nil {
+                ToastStack()
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, hasBottomAccessory ? 122 : 76)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -131,88 +113,22 @@ struct RootView: View {
     }
 }
 
-/// A call whose audio is on the other device (answered or dialed there): one tap moves it here.
-struct RemoteCallBanner: View {
-    @Environment(\.appModel) private var model
+private struct TabViewBottomAccessoryModifier: ViewModifier {
+    let isEnabled: Bool
 
-    var body: some View { bodyContent }
-
-    @ViewBuilder private var bodyContent: some View {
-        ForEach(model.remoteCalls, id: \.cid) { c in
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.left.arrow.right")
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.displayName(c.num)).font(.footnote.weight(.semibold)).lineLimit(1)
-                    Text("On \(c.at ?? String(localized: "another device"))").font(.caption2).opacity(0.85)
-                }
-                Spacer()
-                Button {
-                    model.calls.take(c.cid)
-                } label: {
-                    Text("Move here").font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .background(.white.opacity(0.18), in: Capsule())
-                        .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.5))
-                }
-                .buttonStyle(.plain)
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: isEnabled) {
+                CallBottomAccessory()
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14).padding(.vertical, 7)
-            .background(Color.indigo)
-        }
-    }
-}
-
-/// Thin strip at the top: link state, battery and carrier of the Android phone.
-struct StatusStrip: View {
-    @Environment(\.appModel) private var model
-
-    var body: some View { bodyContent }
-
-    @ViewBuilder private var bodyContent: some View {
-        HStack(spacing: 10) {
-            Circle().fill(dotColor).frame(width: 8, height: 8)
-            Text(verbatim: linkStateDescription(model.linkState, isPaired: model.isPaired))
-                .font(.caption.weight(.semibold))
-            Spacer(minLength: 4)
-            if let s = model.status, model.linkState.isConnected || AppModel.demoMode {
-                ForEach(s.sims) { sim in SimStatus(sim: sim, showName: s.sims.count > 1) }
-                HStack(spacing: 2) {
-                    Image(systemName: s.charging ? "battery.100.bolt" : batteryIcon(s.battery))
-                    Text("\(s.battery)%").font(.caption2.monospacedDigit())
+        } else {
+            content.overlay(alignment: .bottom) {
+                if isEnabled {
+                    CallBottomAccessory()
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 76)
                 }
-                .foregroundStyle(s.battery <= 15 && !s.charging ? .red : .secondary)
             }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(stripBackground)
-    }
-
-    private var dotColor: Color {
-        switch model.linkState {
-        case .connected: .green
-        case .connecting, .handshaking: .orange
-        case .searching: model.isPaired ? .orange : .gray
-        default: model.isPaired ? .red : .gray
-        }
-    }
-
-    private var stripBackground: Color {
-        if model.isPaired, !model.linkState.isConnected, model.linkState != .searching {
-            return Color.red.opacity(0.12)
-        }
-        return Color(.secondarySystemBackground)
-    }
-
-
-    private func batteryIcon(_ p: Int) -> String {
-        switch p {
-        case ..<13: "battery.0"
-        case ..<38: "battery.25"
-        case ..<63: "battery.50"
-        case ..<88: "battery.75"
-        default: "battery.100"
         }
     }
 }
@@ -221,16 +137,9 @@ private struct LinkStatusModifier: ViewModifier {
     @Environment(\.appModel) private var model
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-                // A compact capsule in the centre of the navigation bar of each tab root.
-                content.toolbar {
-                    if model.isPaired {
-                        ToolbarItem(placement: .principal) { LinkStatusBadge() }
-                    }
-                }
-        } else {
-            content.safeAreaInset(edge: .top, spacing: 0) {
-                StatusStrip()
+        content.toolbar {
+            if model.isPaired {
+                ToolbarItem(placement: .principal) { LinkStatusBadge() }
             }
         }
     }
@@ -275,7 +184,12 @@ private struct LinkStatusBadge: View {
             .fixedSize()
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .modifier(BadgeGlass(tint: model.linkState.isConnected ? nil : (waiting ? Color.orange : Color.red)))
+            .glassEffect(
+                model.linkState.isConnected
+                    ? .regular.interactive()
+                    : .regular.tint((waiting ? Color.orange : Color.red).opacity(0.15)).interactive(),
+                in: .capsule
+            )
             .contentTransition(.opacity)
             .animation(.smooth, value: model.linkState)
         }
@@ -313,20 +227,136 @@ private func linkStateDescription(_ state: TetherLink.State, isPaired: Bool) -> 
     }
 }
 
-private struct BadgeGlass: ViewModifier {
-    let tint: Color?
 
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(tint.map { .regular.tint($0.opacity(0.15)).interactive() } ?? .regular.interactive(),
-                                in: .capsule)
-        } else {
-            content.background(.thinMaterial, in: Capsule())
+
+
+private struct ToastStack: View {
+    @Environment(\.appModel) private var model
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let error = model.lastError {
+                Button {
+                    model.lastError = nil
+                } label: {
+                    Text(error)
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 420)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .foregroundStyle(.primary)
+                        .glassEffect(.regular, in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("toast.error")
+            }
+            if let notice = model.notice {
+                Label(notice, systemImage: "checkmark.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .foregroundStyle(.primary)
+                    .glassEffect(.regular, in: .capsule)
+                    .accessibilityIdentifier("toast.notice")
+            }
         }
     }
 }
 
-/// One SIM in the status strip: bars, network type (5G / LTE+ / H+ …), roaming, or "No service".
+private struct CallBottomAccessory: View {
+    @Environment(\.appModel) private var model
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if let call = model.callScreen {
+                callAccessory(call)
+            }
+            ForEach(model.remoteCalls, id: \.cid) { call in
+                remoteCallAccessory(call)
+            }
+        }
+    }
+
+    private func callAccessory(_ call: CallScreen) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                model.callScreenDismissed = false
+                model.showCallScreen = true
+            } label: {
+                HStack(spacing: 9) {
+                    Avatar(name: displayName(call), photo: model.photo(for: call.number), size: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(displayName(call))
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        CallStatusText(call: call)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("call.return")
+
+            Button {
+                model.calls.setMuted(call.uuid, !call.muted)
+            } label: {
+                Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill")
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.glass)
+            .tint(call.muted ? .orange : .primary)
+            .accessibilityLabel(Text("Mute"))
+            .accessibilityValue(call.muted ? Text("On") : Text("Off"))
+            .accessibilityIdentifier("call.accessory.mute")
+
+            Button {
+                model.calls.end(call.uuid)
+            } label: {
+                Image(systemName: "phone.down.fill")
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(.red)
+            .accessibilityLabel(Text("End call"))
+            .accessibilityIdentifier("call.accessory.end")
+        }
+    }
+
+    private func remoteCallAccessory(_ call: CallInfo) -> some View {
+        HStack(spacing: 10) {
+            Avatar(name: model.displayName(call.num), photo: model.photo(for: call.num), size: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.displayName(call.num))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text("On \(call.at ?? String(localized: "another device"))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                model.calls.take(call.cid)
+            } label: {
+                Text("Move here")
+                    .font(.footnote.weight(.semibold))
+            }
+            .buttonStyle(.glassProminent)
+            .accessibilityIdentifier("remote.call.move.\(call.cid)")
+        }
+    }
+
+    private func displayName(_ call: CallScreen) -> String {
+        (model.useAndroidNames ? call.name : nil) ?? model.name(for: call.number) ?? model.formatted(call.number)
+    }
+}
+
 struct SimStatus: View {
     let sim: SimInfo
     var showName = true

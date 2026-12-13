@@ -193,6 +193,7 @@
 "Last call" = "Son arama";
 "Missed Call" = "Cevapsız Arama";
 "End" = "Bitir";
+"End call" = "Aramayı bitir";
 "Answer" = "Yanıtla";
 "Calls paused" = "Aramalar duraklatıldı";
 "The app was closed. Open it again to keep receiving calls and messages from your Android phone." = "Uygulama kapatıldı. Android telefonunuzdan arama ve mesaj almaya devam etmek için yeniden açın.";
@@ -294,6 +295,8 @@
 "Read All" = "Tümünü Oku";
 "Filter" = "Filtrele";
 "All Messages" = "Tüm Mesajlar";
+"Known Senders" = "Bilinen Gönderenler";
+"Unknown Senders" = "Bilinmeyen Gönderenler";
 "Unread" = "Okunmamış";
 "No Unread Messages" = "Okunmamış Mesaj Yok";
 "Show earlier messages" = "Önceki mesajları göster";
@@ -416,4 +419,19 @@
 "Declined Call" = "Reddedilen Arama";
 "Blocked Call" = "Engellenen Arama";
 "Open Contact" = "Kişiyi Aç";
+"Add Number" = "Numara Ekle";
 "Create New Contact" = "Yeni Kişi Oluştur";
+"Calls & SIMs" = "Aramalar ve SIM kartlar";
+"Internet & VPN" = "İnternet ve VPN";
+"Phone Tools" = "Telefon Araçları";
+"Notifications" = "Bildirimler";
+"Call Audio" = "Arama sesi";
+"Pairing" = "Eşleştirme";
+"Encrypted Bluetooth keeps calls and texts on your devices." = "Şifreli Bluetooth, arama ve mesajları cihazlarınızda tutar.";
+"Connect the Android phone to view SIM settings." = "SIM ayarlarını görmek için Android telefonu bağlayın.";
+"Connect the Android phone to view internet settings." = "İnternet ayarlarını görmek için Android telefonu bağlayın.";
+"Connect the Android phone to use phone tools." = "Telefon araçlarını kullanmak için Android telefonu bağlayın.";
+"Pair over an Internet link to set up Bark call notifications." = "Bark arama bildirimlerini ayarlamak için İnternet üzerinden eşleştirin.";
+"Internet pairing enables Bark call notifications." = "İnternet üzerinden eşleştirme Bark arama bildirimlerini etkinleştirir.";
+"Pair over an Internet link to receive call notifications when this iPhone is away from the Android phone." = "iPhone Android telefondan uzaktayken arama bildirimi almak için İnternet üzerinden eşleştirin.";
+"Connect the Android phone to check call audio." = "Arama sesini kontrol etmek için Android telefonu bağlayın.";

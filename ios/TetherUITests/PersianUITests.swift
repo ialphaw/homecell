@@ -5,7 +5,7 @@ import XCTest
 final class PersianUITests: TetherUITestCase {
 
     /// What each tab shows first (the tab bar's order may be mirrored, so any button may open any of these).
-    private let tabScreens = ["recents.list", "contacts.list", "key.1", "messages.list", "link.peer"]
+    private let tabScreens = ["recents.list", "contacts.list", "key.1", "messages.list", "link.list"]
 
     func testEveryTabOpens() {
         launch(persian: true)
