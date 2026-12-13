@@ -92,12 +92,12 @@ class RelayPushTest {
             true
         }) {}
 
-        repeat(5) { scheduler.advanceBy(RelayCallPushTracker.REPEAT_INTERVAL_MS) }
+        repeat(RelayCallPushTracker.MAX_PUSHES - 1) { scheduler.advanceBy(RelayCallPushTracker.REPEAT_INTERVAL_MS) }
         scheduler.advanceBy(30_000)
 
-        assertEquals((0..5).map { it * RelayCallPushTracker.REPEAT_INTERVAL_MS }, times)
-        assertEquals((0..5).map { RelayCallPushTracker.notificationId("7", it) }, nids)
-        assertEquals(6, nids.distinct().size)
+        assertEquals((0 until RelayCallPushTracker.MAX_PUSHES).map { it * RelayCallPushTracker.REPEAT_INTERVAL_MS }, times)
+        assertEquals((0 until RelayCallPushTracker.MAX_PUSHES).map { RelayCallPushTracker.notificationId("7", it) }, nids)
+        assertEquals(RelayCallPushTracker.MAX_PUSHES, nids.distinct().size)
     }
 
     @Test fun endingAfterTwoPushesStopsRepeatsAndDeletesBothConfirmedNotifications() {

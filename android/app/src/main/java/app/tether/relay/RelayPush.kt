@@ -238,8 +238,8 @@ internal class RelayCallPushTracker(
     }
 
     internal companion object {
-        const val MAX_PUSHES = 6
-        const val REPEAT_INTERVAL_MS = 5_000L
+        const val MAX_PUSHES = 15
+        const val REPEAT_INTERVAL_MS = 2_000L
 
         fun notificationId(cid: String, number: Int): String = "call-$cid-$number"
     }
