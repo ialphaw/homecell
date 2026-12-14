@@ -812,7 +812,9 @@ extension CallController {
         if followed == nil || followed == cids[uuid] { model.audio.ringbackStop() }
         if let cid = cids[uuid] {
             let ringing = lastState[cid] == "ringing"
-            model.send(ringing ? MsgType.callReject : MsgType.callEnd, CallRef(cid: cid))
+            if !model.endCallLocallyDuringLinkGrace(cid) {
+                model.send(ringing ? MsgType.callReject : MsgType.callEnd, CallRef(cid: cid))
+            }
             hungUp.hungUp(cid)
             answers.forget(cid)
             uuids[cid] = nil

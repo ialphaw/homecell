@@ -194,6 +194,21 @@ public final class TetherLink: NSObject {
     public var currentTransport: String? {
         onLinkQueue { state.isConnected ? transport : nil }
     }
+    /// Seconds since anything arrived over the relay socket, or nil unless the connected transport is the relay.
+    public func relayInboundSilence() -> TimeInterval? {
+        onLinkQueue {
+            guard state.isConnected, transport == "relay" else { return nil }
+            return Date().timeIntervalSince(lastReceivedAt)
+        }
+    }
+
+    /// Replaces the relay socket immediately when the current transport is the relay.
+    public func replaceStalledRelay(_ reason: String) {
+        queue.async { [weak self] in
+            guard let self, self.transport == "relay" else { return }
+            self.reconnectRelayImmediately(reason)
+        }
+    }
 
     public func rtcAudioCipher() -> RtcAudioCipher? {
         onLinkQueue {

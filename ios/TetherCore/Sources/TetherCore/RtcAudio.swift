@@ -253,6 +253,27 @@ public enum RtcRetry {
     }
 }
 
+public struct RelayCallStallPolicy: Sendable {
+    public static let stallAfterMilliseconds: Int64 = 2_000
+    public static let cooldownMilliseconds: Int64 = 8_000
+
+    private var lastReconnectAt: Int64?
+
+    public init() {}
+
+    public mutating func shouldReconnect(now: Int64, silenceMilliseconds: Int64?, rtcCarryingAudio: Bool) -> Bool {
+        guard let silenceMilliseconds, silenceMilliseconds >= Self.stallAfterMilliseconds, !rtcCarryingAudio else {
+            return false
+        }
+        guard lastReconnectAt.map({ now - $0 >= Self.cooldownMilliseconds }) ?? true else { return false }
+        lastReconnectAt = now
+        return true
+    }
+
+    public mutating func reset() {
+        lastReconnectAt = nil
+    }
+}
 /// Tracks accepted 16-bit frame sequence numbers so dual-path copies are not mistaken for late audio.
 public struct AudioFrameSequenceWindow: Sendable {
     public enum Observation: Equatable, Sendable {

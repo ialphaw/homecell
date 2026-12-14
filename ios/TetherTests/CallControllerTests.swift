@@ -133,6 +133,75 @@ final class CallControllerTests: XCTestCase {
         XCTAssertNotEqual(m.callScreen?.state, "ended")
     }
 
+    func testLinkDropDuringCallReconnectedWithinGraceKeepsCall() async throws {
+        m.callLinkGraceDurationForTests = .milliseconds(60)
+        m.linkChanged(.connected(transport: "relay"))
+        feed(m, wire(MsgType.callState, call("active")))
+        m.linkChanged(.searching)
+
+        XCTAssertNotNil(m.callScreen)
+        m.linkChanged(.connected(transport: "relay"))
+        try await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertEqual(m.activeCalls["c1"]?.cid, "c1")
+        XCTAssertTrue(m.calls.hasCalls)
+    }
+
+    func testLinkDropDuringCallEndsItAfterGrace() async throws {
+        m.callLinkGraceDurationForTests = .milliseconds(20)
+        m.linkChanged(.connected(transport: "relay"))
+        feed(m, wire(MsgType.callState, call("active")))
+        m.linkChanged(.searching)
+
+        XCTAssertNotNil(m.callScreen)
+        try await Task.sleep(for: .milliseconds(80))
+
+        XCTAssertTrue(m.activeCalls.isEmpty)
+        XCTAssertFalse(m.calls.hasCalls)
+        XCTAssertNil(m.callScreen)
+    }
+
+    func testLinkDropWithRemoteCallEndsItImmediately() {
+        m.linkChanged(.connected(transport: "relay"))
+        feed(m, wireJSON(MsgType.callState,
+                         #"{"cid":"c1","num":"+10000000001","state":"active","dir":"in","hold":true,"elsewhere":true,"where":"Another client"}"#))
+        XCTAssertFalse(m.calls.hasCalls)
+        XCTAssertEqual(m.remoteCalls.map(\.cid), ["c1"])
+
+        m.linkChanged(.searching)
+
+        XCTAssertFalse(m.calls.hasCalls)
+        XCTAssertTrue(m.remoteCalls.isEmpty)
+        XCTAssertNil(m.callScreen)
+    }
+
+    func testEndingCallDuringLinkGraceCleansItLocally() async throws {
+        m.callLinkGraceDurationForTests = .milliseconds(200)
+        m.linkChanged(.connected(transport: "relay"))
+        feed(m, wire(MsgType.callState, call("active")))
+        m.linkChanged(.searching)
+        let uuid = try XCTUnwrap(m.callScreen?.uuid)
+
+        m.calls.end(uuid)
+
+        XCTAssertTrue(m.activeCalls.isEmpty)
+        XCTAssertFalse(m.calls.hasCalls)
+        XCTAssertNil(m.callScreen)
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertFalse(m.calls.hasCalls)
+    }
+
+    func testRingingOnlyCallDoesNotReconnectOnLongRelaySilence() async {
+        let reconnectAttempt = expectation(description: "ringing call must not reconnect the relay")
+        reconnectAttempt.isInverted = true
+        m.relayCallWatchdogProbeForTests = { 10 }
+        m.relayCallWatchdogReconnectForTests = { _ in reconnectAttempt.fulfill() }
+        m.linkChanged(.connected(transport: "relay"))
+        feed(m, wire(MsgType.callState, call("ringing", dir: "in")))
+
+        await fulfillment(of: [reconnectAttempt], timeout: 0.4)
+    }
+
     func testNoToneEndsAtOnce() {
         let c = m.calls
         c.handle(call("active"))

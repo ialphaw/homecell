@@ -253,7 +253,24 @@ final class AppModel {
     /// Calls the -TetherAutoHangup debug option already scheduled to end.
     @ObservationIgnored var autoHangupArmed = Set<String>()
     #endif
-    var activeCalls: [String: CallInfo] = [:]
+    var activeCalls: [String: CallInfo] = [:] {
+        didSet {
+            if activeCalls.isEmpty {
+                cancelCallLinkGrace()
+                relayCallStallPolicy.reset()
+            }
+            refreshRelayCallWatchdog()
+        }
+    }
+    private static let defaultCallLinkGraceDuration = Duration.seconds(8)
+    @ObservationIgnored private var callLinkGraceTask: Task<Void, Never>?
+    @ObservationIgnored private var callLinkDroppedAt: UInt64?
+    @ObservationIgnored private var relayCallWatchdog: Task<Void, Never>?
+    @ObservationIgnored private var relayCallStallPolicy = RelayCallStallPolicy()
+    /// A shorter grace is available to deterministic AppModel tests.
+    @ObservationIgnored var callLinkGraceDurationForTests: Duration?
+    @ObservationIgnored var relayCallWatchdogProbeForTests: (@MainActor () -> TimeInterval?)?
+    @ObservationIgnored var relayCallWatchdogReconnectForTests: (@MainActor (String) -> Void)?
     /// The in-app call screen (CallKit shows system UI only for incoming calls).
     var callScreen: CallScreen? { didSet { if oldValue?.uuid != callScreen?.uuid || oldValue?.state != callScreen?.state || oldValue?.speaker != callScreen?.speaker { calls.updateProximity() } } }
     var showCallScreen = false
@@ -267,6 +284,11 @@ final class AppModel {
 
     private(set) var nameIndex: [String: String] = [:]
     private(set) var photoIndex: [String: String] = [:]
+
+    deinit {
+        callLinkGraceTask?.cancel()
+        relayCallWatchdog?.cancel()
+    }
 
     private init() {
         data = AppModel.demoMode || AppModel.runningTests ? Snapshot() : store.load()
@@ -706,8 +728,19 @@ final class AppModel {
     /// Unit tests only: start from the given snapshot with no sync in progress.
     func resetForTests(_ snapshot: Snapshot = Snapshot()) {
         precondition(AppModel.runningTests)
+        let hadCallGrace = callLinkGraceTask != nil
+        cancelCallLinkGrace()
+        relayCallWatchdog?.cancel(); relayCallWatchdog = nil
+        callLinkGraceDurationForTests = nil
+        relayCallWatchdogProbeForTests = nil
+        relayCallWatchdogReconnectForTests = nil
         rtcAudioPath.stop()
-        if linkState.isConnected { linkChanged(.searching) }
+        if linkState.isConnected {
+            activeCalls = [:]
+            linkChanged(.searching)
+        } else if hadCallGrace {
+            calls.linkLost()
+        }
         linkState = .unpaired; relaySocketConnected = false; hasLiveStatus = false; sentForTests = nil; pendingRead = [:]
         activeCalls = [:]; remoteCalls = []; extensionPort.inCall = false
         data = snapshot
@@ -717,6 +750,7 @@ final class AppModel {
         ussdLines = []; ussdSessionOpen = false; showUssd = false
         lastError = nil; selftest = nil; syncing = false; openThread = nil
         importTimeout?.cancel(); contactImport = nil
+        relayCallStallPolicy.reset()
         extensions.linkDown(); extensionPort.isUp = false; extensionLine = nil
         relayBarkPending = false; relayTestPending = false
         relayBarkResult = nil; relayTestResult = nil
@@ -1059,6 +1093,7 @@ final class AppModel {
             rtcAudioPath.stop()
         }
         if s.isConnected && !wasConnected {
+            cancelCallLinkGrace(reconnected: true)
             // Before the sync: it carries what the extensions speak.
             extensionPort.isUp = true
             extensions.linkUp(extensionPort)
@@ -1073,8 +1108,12 @@ final class AppModel {
             extensionPort.isUp = false
             stopContactImport()
             extensions.linkDown()
-            calls.linkLost()
-            remoteCalls = []
+            if calls.hasCalls {
+                beginCallLinkGrace()
+            } else {
+                calls.linkLost()
+                remoteCalls = []
+            }
             // A sync cut off mid-way must start clean next time.
             contactsPageStart = true
             incomingContacts = []
@@ -1083,6 +1122,87 @@ final class AppModel {
             // a sent placeholder; an unconfirmed one turns Not Delivered after 2 min, never resent).
             pendingSms = [:]
             syncing = false
+        }
+        refreshRelayCallWatchdog()
+    }
+
+    private func beginCallLinkGrace() {
+        cancelCallLinkGrace()
+        callLinkDroppedAt = DispatchTime.now().uptimeNanoseconds
+        LinkJournal.shared.add("link dropped during a call: keeping the call for 8 s")
+        let grace = callLinkGraceDurationForTests ?? Self.defaultCallLinkGraceDuration
+        callLinkGraceTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: grace) } catch { return }
+            guard let self, !Task.isCancelled, self.callLinkGraceTask != nil, !self.linkState.isConnected else { return }
+            self.callLinkGraceTask = nil
+            self.callLinkDroppedAt = nil
+            LinkJournal.shared.add("link not back within 8 s: ending calls here")
+            self.calls.linkLost()
+            self.activeCalls = [:]
+            self.remoteCalls = []
+        }
+    }
+
+    private func cancelCallLinkGrace(reconnected: Bool = false) {
+        let startedAt = callLinkDroppedAt
+        let wasPending = callLinkGraceTask != nil
+        callLinkGraceTask?.cancel()
+        callLinkGraceTask = nil
+        callLinkDroppedAt = nil
+        if reconnected, wasPending, let startedAt {
+            let elapsedMilliseconds = (DispatchTime.now().uptimeNanoseconds - startedAt) / 1_000_000
+            LinkJournal.shared.add("link back during a call after \(elapsedMilliseconds) ms: call kept")
+        }
+    }
+
+    func endCallLocallyDuringLinkGrace(_ cid: String) -> Bool {
+        guard callLinkGraceTask != nil else { return false }
+        activeCalls[cid] = nil
+        return true
+    }
+
+    private func refreshRelayCallWatchdog() {
+        guard !activeCalls.isEmpty else {
+            relayCallWatchdog?.cancel(); relayCallWatchdog = nil
+            relayCallStallPolicy.reset()
+            return
+        }
+        guard activeCalls.values.contains(where: { $0.state == "active" }) else {
+            relayCallWatchdog?.cancel(); relayCallWatchdog = nil
+            return
+        }
+        guard linkState.isConnected,
+              relayCallWatchdogProbeForTests != nil || link.currentTransport == "relay" else {
+            relayCallWatchdog?.cancel(); relayCallWatchdog = nil
+            return
+        }
+        guard relayCallWatchdog == nil else { return }
+        relayCallWatchdog = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                guard self.activeCalls.values.contains(where: { $0.state == "active" }),
+                      self.linkState.isConnected,
+                      self.relayCallWatchdogProbeForTests != nil || self.link.currentTransport == "relay" else { continue }
+                let silence: TimeInterval?
+                if let probe = self.relayCallWatchdogProbeForTests { silence = probe() }
+                else { silence = self.link.relayInboundSilence() }
+                let silenceMilliseconds = silence.map { Int64($0 * 1_000) }
+                let rtcCarryingAudio: Bool
+                if case .webrtc = self.rtcAudioPath.state { rtcCarryingAudio = true }
+                else { rtcCarryingAudio = false }
+                guard self.relayCallStallPolicy.shouldReconnect(
+                    now: Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000),
+                    silenceMilliseconds: silenceMilliseconds,
+                    rtcCarryingAudio: rtcCarryingAudio
+                ), let silenceMilliseconds else { continue }
+                LinkJournal.shared.add("call audio: relay silent for \(silenceMilliseconds) ms during a call; opening a fresh relay connection")
+                if let reconnect = self.relayCallWatchdogReconnectForTests {
+                    reconnect("relay stalled during a call")
+                } else {
+                    self.link.replaceStalledRelay("relay stalled during a call")
+                }
+            }
         }
     }
 

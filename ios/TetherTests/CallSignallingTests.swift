@@ -180,14 +180,13 @@ final class CallSignallingTests: XCTestCase {
 
     // MARK: call.list
 
-    /// call.list after a handshake: a live call shows here; a call the list no longer has is gone everywhere, including
-    /// from the active calls the extensions see (`inCall`).
+    /// A short link drop keeps a local call; after reconnect, call.list removes it if the Android phone ended it.
     func testCallListAfterReconnect() {
         feed(m, state("c10", "active", dir: "out"))
         XCTAssertTrue(m.extensionPort.inCall)
         linkUp(m)
         m.linkChanged(.searching)   // the link drops during the call; the call ends on the Android phone meanwhile
-        XCTAssertNil(m.callScreen)
+        XCTAssertNotNil(m.callScreen, "the local call stays through the reconnect grace")
         linkUp(m)
         feed(m, wireJSON(MsgType.callList, #"{"calls":[]}"#))
         XCTAssertTrue(m.activeCalls.isEmpty, "the ended call is not kept as active")

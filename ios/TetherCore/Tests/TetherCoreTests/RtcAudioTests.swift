@@ -224,6 +224,36 @@ final class RtcAudioTests: XCTestCase {
         XCTAssertFalse(RtcSignal.isValidID(""))
     }
 
+    func testRelayCallStallPolicyUsesInclusiveThreshold() {
+        var policy = RelayCallStallPolicy()
+        XCTAssertFalse(policy.shouldReconnect(now: 1_000, silenceMilliseconds: 1_999, rtcCarryingAudio: false))
+        XCTAssertTrue(policy.shouldReconnect(now: 1_000, silenceMilliseconds: 2_000, rtcCarryingAudio: false))
+    }
+
+    func testRelayCallStallPolicyWaitsWhileRtcCarriesAudio() {
+        var policy = RelayCallStallPolicy()
+        XCTAssertFalse(policy.shouldReconnect(now: 1_000, silenceMilliseconds: 2_000, rtcCarryingAudio: true))
+    }
+
+    func testRelayCallStallPolicyRejectsMissingSilenceMeasurement() {
+        var policy = RelayCallStallPolicy()
+        XCTAssertFalse(policy.shouldReconnect(now: 1_000, silenceMilliseconds: nil, rtcCarryingAudio: false))
+    }
+
+    func testRelayCallStallPolicyCooldownBoundary() {
+        var policy = RelayCallStallPolicy()
+        XCTAssertTrue(policy.shouldReconnect(now: 1_000, silenceMilliseconds: 2_000, rtcCarryingAudio: false))
+        XCTAssertFalse(policy.shouldReconnect(now: 8_999, silenceMilliseconds: 2_000, rtcCarryingAudio: false))
+        XCTAssertTrue(policy.shouldReconnect(now: 9_000, silenceMilliseconds: 2_000, rtcCarryingAudio: false))
+    }
+
+    func testResetRelayCallStallPolicyClearsCooldown() {
+        var policy = RelayCallStallPolicy()
+        XCTAssertTrue(policy.shouldReconnect(now: 1_000, silenceMilliseconds: 2_000, rtcCarryingAudio: false))
+        policy.reset()
+        XCTAssertTrue(policy.shouldReconnect(now: 1_001, silenceMilliseconds: 2_000, rtcCarryingAudio: false))
+    }
+
     func testSharedRtcAudioVectors() throws {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "vectors", withExtension: "json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
