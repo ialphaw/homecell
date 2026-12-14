@@ -54,7 +54,7 @@
 "The Bark device key is invalid." = "The Bark device key is invalid.";
 "The Bark encryption key is invalid." = "The Bark encryption key is invalid.";
 "The Android phone is not connected." = "The Android phone is not connected.";
-"Update Tether on the Android phone." = "Update Tether on the Android phone.";
+"Update Homecell on the Android phone." = "Update Homecell on the Android phone.";
 "The link closed before the Android phone replied." = "The link closed before the Android phone replied.";
 "Configure Bark on the Android phone first." = "Configure Bark on the Android phone first.";
 "The Android phone did not answer in time." = "The Android phone did not answer in time.";
@@ -63,14 +63,14 @@
 "Error from Android phone: %@" = "Error from Android phone: %@";
 "Advanced" = "Advanced";
 "More information" = "More information";
-"Keep Tether open in the background to stay connected." = "Keep Tether open in the background to stay connected.";
+"Keep Homecell open in the background to stay connected." = "Keep Homecell open in the background to stay connected.";
 "Share Android internet with this iPhone." = "Share Android internet with this iPhone.";
 "Use the Android phone's VPN on this iPhone." = "Use the Android phone's VPN on this iPhone.";
 "Carrier codes may cost money; Find phone rings the Android phone." = "Carrier codes may cost money; Find phone rings the Android phone.";
 "Choose how calls and contacts work outside this app." = "Choose how calls and contacts work outside this app.";
 "Refresh the app before it expires." = "Refresh the app before it expires.";
 "Call audio depends on the Android phone's setup." = "Call audio depends on the Android phone's setup.";
-"Keep Tether open to stay connected." = "Keep Tether open to stay connected.";
+"Keep Homecell open to stay connected." = "Keep Homecell open to stay connected.";
 "Join the Android hotspot for internet." = "Join the Android hotspot for internet.";
 "Shared by devices; stored on Android." = "Shared by devices; stored on Android.";
 "Use Android VPN on this iPhone." = "Use Android VPN on this iPhone.";

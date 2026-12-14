@@ -84,7 +84,7 @@ final class ContactsMirror {
     func turnOn(_ contacts: [Contact], done: @escaping (Bool) -> Void) {
         store.requestAccess(for: .contacts) { granted, _ in
             Task { @MainActor in
-                if granted { self.lastHash = nil; self.run(contacts) } else { self.setStatus(String(localized: "Contacts access was refused: allow it in Settings › Cellular › Contacts.")) }
+                if granted { self.lastHash = nil; self.run(contacts) } else { self.setStatus(String(localized: "Contacts access was refused: allow it in Settings › Homecell › Contacts.")) }
                 done(granted)
             }
         }

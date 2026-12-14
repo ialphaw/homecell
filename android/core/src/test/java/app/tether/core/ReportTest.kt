@@ -128,7 +128,7 @@ class ReportTest {
         val text = r.build()
         val lines = text.lines()
         assertEquals(ProblemReport.TITLE, lines[0])
-        assertEquals("App: Tether 1.2.3 (1020399) · Android phone app", lines[1])
+        assertEquals("App: Homecell 1.2.3 (1020399) · Android phone app", lines[1])
         assertEquals("Created: 2026-11-25 16:20:13 +03:30", lines[2])
         assertTrue(lines[3].startsWith("Privacy: phone numbers, names"))
         assertTrue("## Device\nManufacturer: samsung\nEmpty: –\nOwner: <name>\n" in text)

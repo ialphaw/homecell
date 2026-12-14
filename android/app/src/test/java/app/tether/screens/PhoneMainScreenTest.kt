@@ -280,9 +280,9 @@ class PhoneMainScreenTest {
 
         tap(help, s(R.string.link_log))
         var d = alert()!!
-        assertTrue("a header names the app: ${dialogTexts(d)}", dialogTexts(d).any { it.startsWith("Tether ") })
+        assertTrue("a header names the app: ${dialogTexts(d)}", dialogTexts(d).any { it.startsWith("Homecell ") })
         d.getButton(AlertDialog.BUTTON_NEUTRAL).performClick(); Screens.idle()
-        assertTrue(app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.startsWith("Tether "))
+        assertTrue(app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.startsWith("Homecell "))
         tap(help, s(R.string.link_log))
         d = alert()!!
         d.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); Screens.idle()

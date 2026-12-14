@@ -60,7 +60,7 @@ struct RouteTestView: View {
     private func copyResults() {
         let runner = model.routeTest
         var lines = [
-            "Tether route test",
+            "Homecell route test",
             "Date and time: \(runner.dateTime)",
             "iPhone network: \(runner.networkType)",
             "App version: \(runner.appVersion)",

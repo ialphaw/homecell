@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Tether</string>
-    <string name="dialer_label">Tether phone</string>
+    <string name="app_name">Homecell</string>
+    <string name="dialer_label">Homecell phone</string>
     <string name="channel_link">Link</string>
     <string name="channel_calls">Calls</string>
     <string name="channel_setup">Setup</string>
@@ -11,7 +11,7 @@
     <string name="find_stop">Stop</string>
     <string name="notif_link_waiting">Waiting for iPhone</string>
     <string name="notif_link_connected">Connected to iPhone</string>
-    <string name="notif_link_unpaired">Not paired. Open Tether to pair.</string>
+    <string name="notif_link_unpaired">Not paired. Open Homecell to pair.</string>
     <string name="notif_bt_off">Bluetooth is off</string>
 
     <string name="section_link">iPhone link</string>
@@ -22,20 +22,20 @@
     <string name="state_unpaired">Not paired</string>
     <string name="state_bt_off">Bluetooth off</string>
     <string name="pair_iphone">Pair iPhone</string>
-    <string name="pair_hint">On the iPhone, open the Camera, point it at this code and tap Open in Cellular (or in Cellular: Link › Pair with Android phone). Allow Bluetooth when the iPhone asks. The code works once and expires in 5 minutes.</string>
+    <string name="pair_hint">On the iPhone, open the Camera, point it at this code and tap Open in Homecell (or in Homecell: Link › Pair with Android phone). Allow Bluetooth when the iPhone asks. The code works once and expires in 5 minutes.</string>
     <string name="pair_expires">Expires in %1$d s</string>
     <string name="unpair">Unpair</string>
 
     <string name="setup_intro">Do these steps once, top to bottom. Each one says what to do; a step is done when it turns green.</string>
     <string name="step_n">%1$d. %2$s</string>
-    <string name="help_permissions">Tap Grant and allow everything Tether asks for: phone, SMS, contacts, call log, nearby devices (Bluetooth) and notifications. Tether passes them on to your iPhone; nothing leaves your devices.</string>
-    <string name="help_dialer">Tap Set and choose Tether as the default phone app, so calls can be answered and made from the iPhone.</string>
-    <string name="help_battery">Tap Set and allow unrestricted battery use, so Android does not stop Tether while the phone sits in a bag.</string>
-    <string name="help_adb">One time only, needs Wi-Fi (this pairs Tether with this same phone, not with a second phone or a computer). Turn on Developer options (Settings › About phone › Software information: tap Build number 7 times). Tap Pair: Tether opens Developer options and posts a notification. Turn on Wireless debugging, tap Pair device with pairing code, then, while the 6-digit code is still on screen, type it into Tether\'s notification. This lets Tether carry call audio.</string>
+    <string name="help_permissions">Tap Grant and allow everything Homecell asks for: phone, SMS, contacts, call log, nearby devices (Bluetooth) and notifications. Homecell passes them on to your iPhone; nothing leaves your devices.</string>
+    <string name="help_dialer">Tap Set and choose Homecell as the default phone app, so calls can be answered and made from the iPhone.</string>
+    <string name="help_battery">Tap Set and allow unrestricted battery use, so Android does not stop Homecell while the phone sits in a bag.</string>
+    <string name="help_adb">One time only, needs Wi-Fi (this pairs Homecell with this same phone, not with a second phone or a computer). Turn on Developer options (Settings › About phone › Software information: tap Build number 7 times). Tap Pair: Homecell opens Developer options and posts a notification. Turn on Wireless debugging, tap Pair device with pairing code, then, while the 6-digit code is still on screen, type it into Homecell\'s notification. This lets Homecell carry call audio.</string>
     <string name="help_pair_next">Next: tap Pair iPhone below and scan the code with the iPhone.</string>
     <string name="pair_old_app">iPhone app 1.1 or older? Show the old code</string>
     <string name="pair_new_code">Show the new code</string>
-    <string name="pair_hint_old">Code for Cellular 1.1: in Cellular open Link › Pair with Android phone and scan it there (the Camera app cannot open this one).</string>
+    <string name="pair_hint_old">Code for Homecell 1.1: in Homecell open Link › Pair with Android phone and scan it there (the Camera app cannot open this one).</string>
     <string name="step_permissions">Permissions</string>
     <string name="step_dialer">Default phone app</string>
     <string name="step_battery">Unrestricted battery use</string>
@@ -56,7 +56,7 @@
     <string name="action_share">Share</string>
     <string name="action_copy">Copy</string>
     <string name="copied">Copied</string>
-    <string name="adb_tcp_howto">Connect this phone to a computer with USB once, run: adb tcpip 5555, and accept the key prompt on the phone (Always allow). Tether then connects to 127.0.0.1:5555 itself. Repeat the adb tcpip command after every restart of the phone. Turn it off again with: adb usb. While it is on, the phone accepts adb connections on every network it is on, protected only by that key approval.</string>
+    <string name="adb_tcp_howto">Connect this phone to a computer with USB once, run: adb tcpip 5555, and accept the key prompt on the phone (Always allow). Homecell then connects to 127.0.0.1:5555 itself. Repeat the adb tcpip command after every restart of the phone. Turn it off again with: adb usb. While it is on, the phone accepts adb connections on every network it is on, protected only by that key approval.</string>
     <string name="adb_tcp_connecting">Connecting to adb on 127.0.0.1…</string>
     <string name="adb_tcp_connected">Connected. Starting the audio helper…</string>
     <string name="adb_tcp_failed">Could not connect to adb on port %1$d. Run adb tcpip %1$d from a computer and accept the key prompt.</string>
@@ -67,7 +67,7 @@
     <string name="helper_failed">Stopped: %1$s</string>
     <string name="helper_starting">Starting the audio helper…</string>
     <string name="helper_started">Audio helper running</string>
-    <string name="helper_failed_help">Tether keeps trying by itself (when Wi-Fi connects, between calls and when a call starts). If it keeps failing, Android has most likely dropped this phone\'s Wireless debugging pairing (it does after some days unused, or when Wireless debugging is reset): pair again, with the code from Developer options › Wireless debugging › Pair device with pairing code.</string>
+    <string name="helper_failed_help">Homecell keeps trying by itself (when Wi-Fi connects, between calls and when a call starts). If it keeps failing, Android has most likely dropped this phone\'s Wireless debugging pairing (it does after some days unused, or when Wireless debugging is reset): pair again, with the code from Developer options › Wireless debugging › Pair device with pairing code.</string>
     <string name="pair_adb_again">Pair Wireless debugging again</string>
     <string name="helper_why_wifi">The audio helper cannot start: this phone is not on Wi-Fi, so Android has turned Wireless debugging off. Connect to Wi-Fi to start it. For a phone without Wi-Fi, set up TCP debugging (Setup).</string>
     <string name="helper_needs_wifi">Call audio stops when this phone leaves Wi-Fi: Android then turns Wireless debugging off and stops the audio helper with it. With USB debugging on, the helper keeps running without Wi-Fi (no cable needed; some banking apps refuse to run while it is on).</string>
@@ -104,12 +104,12 @@
     <string name="unpair_confirm_named">Forget %1$s? It will need to be paired again.</string>
     <string name="audio_needs_android11">Call audio needs Android 11 or later. On this phone, calls are still answered, placed and ended from the iPhone, but their audio stays on this phone.</string>
     <string name="audio_android11_12">Call audio on Android 11 and 12 uses the phone\'s call recorder path and works only if this phone allows it. Run the self-test during a call to check.</string>
-    <string name="audio_blocked">This phone\'s software gave Tether no call audio in a call (the call sounded like silence to it, or could not be recorded at all), so calls are not bridged here: they are still answered, placed and ended from the iPhone, but you hear and speak on this phone. A system update, or a self-test during a call that hears the call, turns call audio back on. If calls on the phone itself have no sound either, restart the phone once.</string>
+    <string name="audio_blocked">This phone\'s software gave Homecell no call audio in a call (the call sounded like silence to it, or could not be recorded at all), so calls are not bridged here: they are still answered, placed and ended from the iPhone, but you hear and speak on this phone. A system update, or a self-test during a call that hears the call, turns call audio back on. If calls on the phone itself have no sound either, restart the phone once.</string>
     <string name="call_screen_bridged">Show this phone\'s call screen while a call is on the iPhone</string>
     <string name="call_screen_bridged_note">Turn it off so the call pop-up stays away while a call rings or is on the iPhone or another client (the call notification, with Answer and Decline, stays). Calls you answer or dial on this phone still show their screen.</string>
     <string name="audio_needs_android13">Call audio needs Android 13 or later. On this phone, calls are still answered, placed and ended from the iPhone, but their audio stays on this phone.</string>
-    <string name="mic_mute_on">On: Tether checks during each call that your voice still reaches the other side and turns the mute off if it does not.</string>
-    <string name="mic_mute_incall_music">On for calls whose voice goes in through the in-call music path (telephony_tx): there Android\'s microphone mute leaves your voice in the call, and Tether checks that it does. With the other paths this phone\'s microphone stays on (the mute would silence your voice too). Try this if the other side hears an echo of itself.</string>
+    <string name="mic_mute_on">On: Homecell checks during each call that your voice still reaches the other side and turns the mute off if it does not.</string>
+    <string name="mic_mute_incall_music">On for calls whose voice goes in through the in-call music path (telephony_tx): there Android\'s microphone mute leaves your voice in the call, and Homecell checks that it does. With the other paths this phone\'s microphone stays on (the mute would silence your voice too). Try this if the other side hears an echo of itself.</string>
     <string name="mic_mute_unsupported">On, but not used on this phone: here Android\'s microphone mute also silences your voice for the other side, so the phone\'s microphone stays on during calls.</string>
     <string name="mic_mute_blocked">On, but not used on this phone: muting the microphone silenced your voice for the other side. Switch it off and on to try again.</string>
     <string name="helper_capture">capture %1$s</string>
@@ -117,10 +117,10 @@
     <string name="mic_choice_auto">Off during calls (recommended)</string>
     <string name="mic_choice_mute">Muted</string>
     <string name="mic_choice_open">On</string>
-    <string name="mic_auto_note">Tether takes this phone\'s own microphone and earpiece out of the call: with Android\'s redirect audio mode where this phone handles it, else with the phone maker\'s own microphone switch. It checks that both directions still work and remembers what this phone allows.</string>
-    <string name="mic_auto_vendor">Android\'s redirect mode does not work on this phone: Tether mutes this phone\'s microphone with the maker\'s own switch instead, which keeps your voice in the call.</string>
-    <string name="mic_auto_android">On Samsung phones with this chip Tether mutes this phone\'s microphone with Android\'s own mute while your voice goes in through the in-call music path, and checks during the call that your voice still gets through (if not, it turns the mute off and remembers that).</string>
-    <string name="mic_auto_codec">Android\'s redirect mode does not work on this phone: Tether switches this phone\'s microphones off in its audio chip instead (root), which keeps your voice in the call.</string>
+    <string name="mic_auto_note">Homecell takes this phone\'s own microphone and earpiece out of the call: with Android\'s redirect audio mode where this phone handles it, else with the phone maker\'s own microphone switch. It checks that both directions still work and remembers what this phone allows.</string>
+    <string name="mic_auto_vendor">Android\'s redirect mode does not work on this phone: Homecell mutes this phone\'s microphone with the maker\'s own switch instead, which keeps your voice in the call.</string>
+    <string name="mic_auto_android">On Samsung phones with this chip Homecell mutes this phone\'s microphone with Android\'s own mute while your voice goes in through the in-call music path, and checks during the call that your voice still gets through (if not, it turns the mute off and remembers that).</string>
+    <string name="mic_auto_codec">Android\'s redirect mode does not work on this phone: Homecell switches this phone\'s microphones off in its audio chip instead (root), which keeps your voice in the call.</string>
     <string name="mic_auto_unavailable">This phone does not allow it (or needs Android 13): its microphone stays on during calls, so keep it in a bag or pocket. Choose this again to try anew.</string>
     <string name="mic_open_note">This phone\'s microphone stays in the call: the other side may hear your voice twice, and the room around this phone.</string>
     <string name="mic_now_off">Now: out of the call (%1$s)</string>
@@ -137,7 +137,7 @@
     <string name="adb_no_wifi">Wireless debugging needs Wi-Fi. Connect to a Wi-Fi network, open Pair device with pairing code again and enter the new code.</string>
     <string name="adb_no_service">The pairing window was not found. Keep Pair device with pairing code open on screen (pull this notification down over it, or use split screen) and enter the code while it is shown.</string>
     <string name="adb_wrong_code">The code was wrong or has expired. Open Pair device with pairing code again and enter the new 6-digit code.</string>
-    <string name="adb_paired_no_connect">Paired, but could not connect yet (%1$s). Tether tries again while Wireless debugging is on.</string>
+    <string name="adb_paired_no_connect">Paired, but could not connect yet (%1$s). Homecell tries again while Wireless debugging is on.</string>
     <!-- Help › problem report -->
     <string name="section_help">Help</string>
     <string name="report_title">Send a problem report</string>
@@ -148,7 +148,7 @@
     <string name="report_copied_short">Copied, shortened to %1$d KB for the clipboard. Share sends the whole file.</string>
     <string name="action_close">Close</string>
     <string name="dialer_role_not_granted">Android did not grant the default phone role. Check Settings › Default apps › Phone app.</string>
-    <string name="dialer_role_unconfirmed">Android reported success, but Tether is not the current default phone app.</string>
+    <string name="dialer_role_unconfirmed">Android reported success, but Homecell is not the current default phone app.</string>
     <string name="dialer_role_unavailable">The default phone role is unavailable on this device or profile.</string>
     <string name="dialer_role_request_failed">Android could not open the default phone app request. Check Settings › Default apps › Phone app.</string>
     <!-- Help › updates from GitHub Releases (#19); the same text in the Android app and the Android client. -->
@@ -160,12 +160,12 @@
     <string name="update_checking">Asking GitHub for the latest release…</string>
     <string name="update_up_to_date">%1$s is the latest version.</string>
     <string name="update_available">Version %1$s is out (this is %2$s). It comes from the project\'s GitHub Releases, checked against SHA256SUMS and the app\'s signing key before it installs.</string>
-    <string name="update_download_title">Tether %1$s</string>
+    <string name="update_download_title">Homecell %1$s</string>
     <string name="update_downloading">Downloading %1$s… %2$d %%</string>
     <string name="update_verifying">Checking the download…</string>
     <string name="update_ready">Version %1$s is downloaded and checked. Android asks you before it installs.</string>
     <string name="update_installing">Waiting for Android\'s installer…</string>
-    <string name="update_permission">Android asks once whether Tether may install its own updates. Allow it on the next page, come back and tap Install the update again.</string>
+    <string name="update_permission">Android asks once whether Homecell may install its own updates. Allow it on the next page, come back and tap Install the update again.</string>
     <string name="update_open_settings">Open settings</string>
     <string name="update_wait_for_call">End the call first: installing restarts the app.</string>
     <string name="update_err_network">Could not reach GitHub. Check the internet connection and try again.</string>
@@ -213,7 +213,7 @@
     <string name="call_type_rejected">Declined</string>
     <string name="call_type_blocked">Blocked</string>
     <string name="step_full_screen">Call screen on the lock screen</string>
-    <string name="help_full_screen">Tap Set and allow full-screen notifications for Tether, so an incoming call opens its call screen while this phone is locked (otherwise it shows only a notification).</string>
+    <string name="help_full_screen">Tap Set and allow full-screen notifications for Homecell, so an incoming call opens its call screen while this phone is locked (otherwise it shows only a notification).</string>
     <!-- Screens (Home, setup, Pairing, Settings, Help) of the redesigned main screen. -->
     <string name="ui_back">Back</string>
     <string name="ui_later">Later</string>
@@ -223,14 +223,14 @@
     <string name="ui_set_default">Set as default</string>
     <string name="ui_show_code">Show the pairing code</string>
     <string name="ui_step_of">Step %1$d of %2$d</string>
-    <string name="ui_step_perms_title">Allow what Tether needs</string>
-    <string name="ui_step_perms_body">Phone, texts, contacts, call log, nearby devices and notifications. Tether passes them to your iPhone and nowhere else.</string>
-    <string name="ui_step_dialer_title">Make Tether the default phone app</string>
+    <string name="ui_step_perms_title">Allow what Homecell needs</string>
+    <string name="ui_step_perms_body">Phone, texts, contacts, call log, nearby devices and notifications. Homecell passes them to your iPhone and nowhere else.</string>
+    <string name="ui_step_dialer_title">Make Homecell the default phone app</string>
     <string name="ui_step_dialer_body">So you can make and answer calls on the iPhone. Your texts stay in your current app.</string>
     <string name="ui_step_battery_title">Allow unrestricted battery use</string>
-    <string name="ui_step_battery_body">So Android doesn\'t stop Tether while this phone sits in a bag.</string>
+    <string name="ui_step_battery_body">So Android doesn\'t stop Homecell while this phone sits in a bag.</string>
     <string name="ui_step_audio_title">Turn on call audio</string>
-    <string name="ui_step_audio_body">Once, on Wi-Fi. Tap Start: Developer options opens and Tether shows a notification. Turn on Wireless debugging, tap Pair device with pairing code, and type the 6-digit code into Tether\'s notification.</string>
+    <string name="ui_step_audio_body">Once, on Wi-Fi. Tap Start: Developer options opens and Homecell shows a notification. Turn on Wireless debugging, tap Pair device with pairing code, and type the 6-digit code into Homecell\'s notification.</string>
     <string name="ui_step_audio_extra">No Developer options? Settings › About phone › Software information: tap Build number 7 times.</string>
     <string name="ui_step_audio_action">Start</string>
     <string name="ui_step_pair_title">Pair your iPhone</string>
@@ -259,7 +259,7 @@
     <string name="ui_uplink_method">Uplink method</string>
     <string name="ui_uplink_auto">Automatic</string>
     <string name="ui_uplink_auto_preferred">Automatic (%1$s first)</string>
-    <string name="ui_uplink_method_help">Tether tries this route first when sending the client’s voice into the next call. If it does not open or does not reach the call, Tether tries the others.</string>
+    <string name="ui_uplink_method_help">Homecell tries this route first when sending the client’s voice into the next call. If it does not open or does not reach the call, Homecell tries the others.</string>
     <string name="ui_mic_out">Kept out of the call</string>
     <string name="ui_mic_out_choice">Kept out of the call (recommended)</string>
     <string name="ui_mic_out_sub">The other side hears only the iPhone.</string>
@@ -271,7 +271,7 @@
     <string name="ui_updates_tap">Tap to check for updates</string>
     <string name="ui_pair_iphone">Pair your iPhone</string>
     <string name="ui_pair_another">Pair another device</string>
-    <string name="ui_footer_github">Tether %1$s · open source on GitHub</string>
+    <string name="ui_footer_github">Homecell %1$s · open source on GitHub</string>
     <string name="ui_bt_off_title">Bluetooth is off</string>
     <string name="ui_bt_off_body">The iPhone can\'t reach this phone until Bluetooth is on.</string>
     <string name="ui_open_settings">Open settings</string>
@@ -284,9 +284,9 @@
     <string name="ui_audio_blocked_title">This phone blocks call audio</string>
     <string name="ui_pair_title">Pair a device</string>
     <string name="ui_pair_scan">Scan with the iPhone\'s camera</string>
-    <string name="ui_pair_scan_sub">Then tap Open in Cellular and allow Bluetooth when asked.</string>
+    <string name="ui_pair_scan_sub">Then tap Open in Homecell and allow Bluetooth when asked.</string>
     <string name="ui_expires_in">Expires in %1$d:%2$02d</string>
-    <string name="ui_pair_old_app">Code for Cellular 1.1</string>
+    <string name="ui_pair_old_app">Code for Homecell 1.1</string>
     <string name="ui_code_expired">The code has expired</string>
     <string name="ui_code_expired_sub">Each code works once and for 5 minutes.</string>
     <string name="ui_new_code">Show a new code</string>
@@ -314,11 +314,11 @@
     <string name="ui_link_log_sub">Link, call audio and microphone events</string>
     <string name="ui_report_sub">Numbers, names and message text are left out</string>
     <string name="ui_project">Project</string>
-    <string name="ui_github">Tether on GitHub</string>
+    <string name="ui_github">Homecell on GitHub</string>
     <string name="ui_github_sub">Guides, releases and source code</string>
     <string name="ui_report_issue">Report a problem on GitHub</string>
     <string name="ui_report_issue_sub">Attach the problem report to your issue</string>
-    <string name="ui_licence">Tether %1$s · MIT licence</string>
+    <string name="ui_licence">Homecell %1$s · MIT licence</string>
     <plurals name="ui_steps_left">
         <item quantity="one">%1$d step left</item>
         <item quantity="other">%1$d steps left</item>
@@ -329,14 +329,14 @@
     <string name="ui_main_phone_sub">Call from this phone when no client is near</string>
     <!-- Samsung's call-forwarding mode. -->
     <string name="ui_callfwd_title">This phone\'s own calls may have no audio</string>
-    <string name="ui_callfwd_body">Tether could not check that Samsung\'s call-forwarding mode is off, so calls on this phone may have no audio. Connect to Wi-Fi for a moment so the audio helper starts and switches it off, or restart the phone.</string>
+    <string name="ui_callfwd_body">Homecell could not check that Samsung\'s call-forwarding mode is off, so calls on this phone may have no audio. Connect to Wi-Fi for a moment so the audio helper starts and switches it off, or restart the phone.</string>
     <string name="ui_callfwd_switch">Samsung call forwarding (last resort)</string>
-    <string name="ui_callfwd_switch_sub">Off by default. For Samsung phones where no other way into a bridged call works: Tether switches on Samsung\'s call-forwarding mode for the call and always switches it off afterwards. If calls on this phone ever lose their sound, restart the phone.</string>
-    <string name="mic_callfwd_note">On this phone Tether uses Samsung\'s call-forwarding mode: it always takes this phone\'s microphone and earpiece out of a bridged call, whatever you choose here.</string>
+    <string name="ui_callfwd_switch_sub">Off by default. For Samsung phones where no other way into a bridged call works: Homecell switches on Samsung\'s call-forwarding mode for the call and always switches it off afterwards. If calls on this phone ever lose their sound, restart the phone.</string>
+    <string name="mic_callfwd_note">On this phone Homecell uses Samsung\'s call-forwarding mode: it always takes this phone\'s microphone and earpiece out of a bridged call, whatever you choose here.</string>
     <string name="fix_title">Call audio fix (root)</string>
-    <string name="fix_available">This phone\'s audio configuration has no route for your iPhone\'s voice into calls: the other side hears this phone\'s own microphone instead. Tether can add the route with a Magisk module built from this phone\'s own audio files. A restart finishes it; you can remove it here or in Magisk.</string>
+    <string name="fix_available">This phone\'s audio configuration has no route for your iPhone\'s voice into calls: the other side hears this phone\'s own microphone instead. Homecell can add the route with a Magisk module built from this phone\'s own audio files. A restart finishes it; you can remove it here or in Magisk.</string>
     <string name="fix_install">Install fix</string>
-    <string name="fix_confirm">Install the call audio module? Magisk asks you to allow root for Shell: Tether\'s helper runs as Shell, and allowing it lets anything that uses this phone\'s ADB act as root. Through Magisk the module overlays two of this phone\'s audio configuration files, each with one change; nothing is written to the vendor partition. At your own risk: removing it and restarting brings the original files back.</string>
+    <string name="fix_confirm">Install the call audio module? Magisk asks you to allow root for Shell: Homecell\'s helper runs as Shell, and allowing it lets anything that uses this phone\'s ADB act as root. Through Magisk the module overlays two of this phone\'s audio configuration files, each with one change; nothing is written to the vendor partition. At your own risk: removing it and restarting brings the original files back.</string>
     <string name="fix_installing">Installing…</string>
     <string name="fix_pending">Installed. Restart the phone to finish.</string>
     <string name="fix_reboot">Restart now</string>
@@ -347,9 +347,9 @@
     <string name="fix_remove">Remove fix</string>
     <string name="fix_remove_confirm">Remove the call audio module? After a restart the other side hears this phone\'s own microphone again instead of your iPhone.</string>
     <string name="fix_failed">Could not install it: %1$s</string>
-    <string name="fix_not_for">This phone\'s audio configuration has no route for your iPhone\'s voice into calls, and its audio files are not the kind Tether can change: %1$s</string>
-    <string name="fix_no_root">This phone\'s audio configuration has no route for your iPhone\'s voice into calls: the other side hears this phone\'s own microphone. Rooted with Magisk (Shell allowed), Tether can add the route.</string>
-    <string name="fix_no_magisk">This phone\'s audio configuration has no route for your iPhone\'s voice into calls. Tether can add one only with Magisk.</string>
+    <string name="fix_not_for">This phone\'s audio configuration has no route for your iPhone\'s voice into calls, and its audio files are not the kind Homecell can change: %1$s</string>
+    <string name="fix_no_root">This phone\'s audio configuration has no route for your iPhone\'s voice into calls: the other side hears this phone\'s own microphone. Rooted with Magisk (Shell allowed), Homecell can add the route.</string>
+    <string name="fix_no_magisk">This phone\'s audio configuration has no route for your iPhone\'s voice into calls. Homecell can add one only with Magisk.</string>
     <string name="relay_title">Relay</string>
     <string name="relay_settings_subtitle">Use an internet connection to reach your iPhone</string>
     <string name="relay_setup">Room setup</string>

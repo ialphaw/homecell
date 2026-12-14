@@ -362,7 +362,7 @@ abstract class Screen : Activity() {
     protected fun showLinkLog() {
         LinkLog.init(this)
         val body = LinkLog.tail(600)
-        val header = "Tether ${versionName()} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+        val header = "Homecell ${versionName()} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
         val log = header + "\n\n" + body.ifEmpty { getString(R.string.link_log_empty) }
         val view = TextView(this).apply {
             text = log; textSize = 11f; typeface = Typeface.MONOSPACE; setTextIsSelectable(true)
@@ -372,12 +372,12 @@ abstract class Screen : Activity() {
         android.app.AlertDialog.Builder(this).setTitle(R.string.link_log).setView(ScrollView(this).apply { addView(view) })
             .setPositiveButton(R.string.action_share) { _, _ ->
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT, "Tether link log").putExtra(Intent.EXTRA_TEXT, log)
+                    .putExtra(Intent.EXTRA_SUBJECT, "Homecell link log").putExtra(Intent.EXTRA_TEXT, log)
                 runCatching { startActivity(Intent.createChooser(send, getString(R.string.link_log))) }
             }
             .setNeutralButton(R.string.action_copy) { _, _ ->
                 getSystemService(android.content.ClipboardManager::class.java)
-                    .setPrimaryClip(android.content.ClipData.newPlainText("Tether link log", log))
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Homecell link log", log))
                 android.widget.Toast.makeText(this, R.string.copied, android.widget.Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton(android.R.string.cancel, null)

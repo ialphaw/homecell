@@ -1,5 +1,5 @@
 /* Turkish permission texts. The app's display name stays as it is (not translated). */
-"NSBluetoothAlwaysUsageDescription" = "Tether, bu iPhone'a aramalarını ve mesajlarını getirmek için Android telefonunuza Bluetooth üzerinden bağlanır.";
+"NSBluetoothAlwaysUsageDescription" = "Homecell, bu iPhone'a aramalarını ve mesajlarını getirmek için Android telefonunuza Bluetooth üzerinden bağlanır.";
 "NSCameraUsageDescription" = "Kamera, Android telefonda gösterilen eşleştirme kodunu tarar.";
 "NSMicrophoneUsageDescription" = "Sesiniz arama sırasında Android telefona gönderilir.";
-"NSContactsUsageDescription" = "Cellular, aramalar ve mesajlar için kişilerinizin adlarını ve fotoğraflarını gösterir; ayrıca kişi ekleyip düzenlemenize olanak tanır. Bunun yerine Android kişilerini seçerseniz, seçtiğiniz kişiler Android telefonunuza kopyalanabilir.";
+"NSContactsUsageDescription" = "Homecell, aramalar ve mesajlar için kişilerinizin adlarını ve fotoğraflarını gösterir; ayrıca kişi ekleyip düzenlemenize olanak tanır. Bunun yerine Android kişilerini seçerseniz, seçtiğiniz kişiler Android telefonunuza kopyalanabilir.";

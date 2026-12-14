@@ -24,9 +24,9 @@ struct LinkView: View {
                         LinkDeviceHeader(statusLine: stateLine)
                     } footer: {
                         LinkInformationFooter(
-                            summary: String(localized: "Keep Tether open to stay connected."),
+                            summary: String(localized: "Keep Homecell open to stay connected."),
                             title: String(localized: "Link"),
-                            explanations: [String(localized: "Tether keeps the link in the background and when the screen is locked. Swiping Tether away in the app switcher stops it until you open it again: iOS does not relaunch a force-quit app for Bluetooth.")]
+                            explanations: [String(localized: "Homecell keeps the link in the background and when the screen is locked. Swiping Homecell away in the app switcher stops it until you open it again: iOS does not relaunch a force-quit app for Bluetooth.")]
                         )
                     }
 
@@ -144,7 +144,7 @@ struct LinkView: View {
         case .connecting, .handshaking: String(localized: "Connecting…")
         case .searching: model.isPaired ? String(localized: "Searching for Android phone…") : String(localized: "Not paired")
         case .poweredOff: String(localized: "Bluetooth is off")
-        case .unauthorized: String(localized: "Allow Bluetooth for Tether in Settings")
+        case .unauthorized: String(localized: "Allow Bluetooth for Homecell in Settings")
         case .unpaired: String(localized: "Not paired")
         }
     }
@@ -208,7 +208,7 @@ private struct LinkDeviceHeader: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     if model.linkState == .searching {
-                        Text("Open Tether on the Android phone and check that Bluetooth is enabled on both devices.")
+                        Text("Open Homecell on the Android phone and check that Bluetooth is enabled on both devices.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -652,12 +652,12 @@ private struct CallAudioAdvancedSection: View {
         if status.helper.audioUnavailable {
             explanations.append(String(localized: "Call audio is not available on this Android phone: it needs Android 11 or later. Calls are still answered, placed and ended here, but you hear and speak on the Android phone."))
         } else if status.helper.audioBlocked {
-            explanations.append(String(localized: "This Android phone's software gives Tether no call audio (the call sounds like silence to it). Calls are still answered, placed and ended here, but you hear and speak on the Android phone. A system update, or a self-test during a call that hears the call, turns call audio back on. If calls on the phone itself have no sound either, restart the phone once."))
+            explanations.append(String(localized: "This Android phone's software gives Homecell no call audio (the call sounds like silence to it). Calls are still answered, placed and ended here, but you hear and speak on the Android phone. A system update, or a self-test during a call that hears the call, turns call audio back on. If calls on the phone itself have no sound either, restart the phone once."))
         }
         if status.helper.stoppedWithoutWifi {
             explanations.append(String(localized: "No call audio right now: the Android phone is not on Wi-Fi, so it cannot start its audio helper (Wireless debugging needs Wi-Fi). Connect it to Wi-Fi, or set up TCP debugging on it (Setup)."))
         } else if status.helper.stopsWithoutWifi {
-            explanations.append(String(localized: "Call audio stops if the Android phone leaves Wi-Fi. To keep it, turn on USB debugging there: Tether › Call audio › Turn on USB debugging."))
+            explanations.append(String(localized: "Call audio stops if the Android phone leaves Wi-Fi. To keep it, turn on USB debugging there: Homecell › Call audio › Turn on USB debugging."))
         }
         if status.helper.stopsOnUsbUnplug {
             explanations.append(String(localized: "Unplugging the USB cable stops call audio: the Android phone restarts USB debugging and, without Wi-Fi, the audio helper does not come back. After unplugging, turn on Wi-Fi there for a few seconds."))
@@ -665,7 +665,7 @@ private struct CallAudioAdvancedSection: View {
         if let mic = status.helper.mic {
             explanations.append(CallAudioRows.micFooter(mic))
         } else if CallAudioRows.showsMicToggle(status) {
-            explanations.append(String(localized: "Off is safest: on some Android phones muting their microphone also mutes your voice for the other side. When it is on, Tether checks during each call and turns the mute off if your voice does not get through."))
+            explanations.append(String(localized: "Off is safest: on some Android phones muting their microphone also mutes your voice for the other side. When it is on, Homecell checks during each call and turns the mute off if your voice does not get through."))
         }
         if let micWarning {
             explanations.append(Microphone.text(micWarning))
@@ -780,7 +780,7 @@ private struct RelaySettingsSection: View {
         case "bad_device": return String(localized: "The Bark device key is invalid.")
         case "bad_key": return String(localized: "The Bark encryption key is invalid.")
         case "not_connected": return String(localized: "The Android phone is not connected.")
-        case "unsupported": return String(localized: "Update Tether on the Android phone.")
+        case "unsupported": return String(localized: "Update Homecell on the Android phone.")
         case "link_disconnected": return String(localized: "The link closed before the Android phone replied.")
         case "not_configured": return String(localized: "Configure Bark on the Android phone first.")
         case "timeout": return String(localized: "The Bark test push timed out.")
@@ -856,7 +856,7 @@ private struct FirstCallView: View {
     private var readiness: LocalizedStringKey {
         guard model.linkState.isConnected else { return "Reconnect to the SIM phone to check call setup." }
         guard let status = model.liveStatus else { return "Waiting for call setup from the SIM phone." }
-        if !status.dialer { return "Set Tether as the default phone app on the SIM phone before testing." }
+        if !status.dialer { return "Set Homecell as the default phone app on the SIM phone before testing." }
         if status.helper.audioUnavailable || status.helper.audioBlocked {
             return "You can control calls here. Call audio stays on the SIM phone."
         }
@@ -932,12 +932,12 @@ private struct SetupGuideSection: View {
         }
 
         Section {
-            step(1, title: "Set up Tether on Android",
-                 detail: "On the phone with the SIM, install Tether and complete its setup.")
+            step(1, title: "Set up Homecell on Android",
+                 detail: "On the phone with the SIM, install Homecell and complete its setup.")
             step(2, title: "Show the pairing code",
-                 detail: "In Tether on Android, tap Pair iPhone. The QR code is available for five minutes.")
+                 detail: "In Homecell on Android, tap Pair iPhone. The QR code is available for five minutes.")
             step(3, title: "Scan with this device",
-                 detail: "Keep both phones nearby. Scan it here, or point this iPhone's Camera at it and tap Open in Cellular. You can also enter the code manually from the scanner.")
+                 detail: "Keep both phones nearby. Scan it here, or point this iPhone's Camera at it and tap Open in Homecell. You can also enter the code manually from the scanner.")
         } header: {
             Text("Set up")
         } footer: {
@@ -1151,7 +1151,7 @@ struct ProblemReportView: View {
     private func build() async {
         let (text, created) = await ProblemReportBuilder.text(model: model)
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd-HHmm"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Tether problem report \(f.string(from: created)).txt")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Homecell problem report \(f.string(from: created)).txt")
         try? text.write(to: url, atomically: true, encoding: .utf8)
         report = text
         file = url
@@ -1185,7 +1185,7 @@ struct BlockedListView: View {
                 if model.blockLists.system == true {
                     Text("This is the Android phone's own block list: it refuses these calls and messages itself, whichever device you use.")
                 } else {
-                    Text("Tether rejects these calls and does not forward these messages to your devices.")
+                    Text("Homecell rejects these calls and does not forward these messages to your devices.")
                 }
             }
         }
@@ -1237,7 +1237,7 @@ struct PhoneLinksSection: View {
                     summary: String(localized: "Manage calls and contacts here."),
                     title: String(localized: "Numbers in other apps"),
                     explanations: [
-                        String(localized: "Cellular shows the contacts on this iPhone; add and edit them here or in the Contacts app."),
+                        String(localized: "Homecell shows the contacts on this iPhone; add and edit them here or in the Contacts app."),
                         String(localized: "Calls made here also appear in the Phone app's Recents; tapping one calls back through the Android phone. To call numbers you tap in other apps, choose this app in Settings › Apps › Default Apps › Calling (needs a paid Apple developer account), or use the \"Call with\" shortcut in the Shortcuts app.")
                     ]
                 )
@@ -1295,9 +1295,9 @@ enum CallAudioRows {
 
     static func micFooter(_ mic: String) -> String {
         switch micChoice(mic) {
-        case "mute": return String(localized: "Muting works on some phones only: on others it also mutes your voice for the other side. Tether checks during each call and turns the mute off if your voice does not get through.")
+        case "mute": return String(localized: "Muting works on some phones only: on others it also mutes your voice for the other side. Homecell checks during each call and turns the mute off if your voice does not get through.")
         case "open": return String(localized: "The Android phone's microphone stays in the call: the other side may hear your voice twice, and the room around the phone.")
-        default: return String(localized: "Tether puts the call in Android's redirect audio mode: the Android phone's own microphone and earpiece leave the call, so the other side hears only this iPhone. Tether checks that both directions still work and keeps the microphone on where the phone does not allow it.")
+        default: return String(localized: "Homecell puts the call in Android's redirect audio mode: the Android phone's own microphone and earpiece leave the call, so the other side hears only this iPhone. Homecell checks that both directions still work and keeps the microphone on where the phone does not allow it.")
         }
     }
 
@@ -1380,7 +1380,7 @@ struct PhoneToolsSection: View {
                 } label: { Label("Ringer", systemImage: "bell") }
                 .disabled(!model.linkState.isConnected)
                 if status.dnd == false {
-                    Text("Silent needs Do Not Disturb access for Tether on the Android phone.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Silent needs Do Not Disturb access for Homecell on the Android phone.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
             if let e = model.phoneToolError { Text(e).font(.footnote).foregroundStyle(.red) }
@@ -1438,7 +1438,7 @@ struct PairingView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("Scan the code shown in Tether on the Android phone.")
+                    Text("Scan the code shown in Homecell on the Android phone.")
                         .font(.body)
                         .foregroundStyle(.secondary)
 
@@ -1549,7 +1549,7 @@ struct PairingView: View {
     private func scan(_ text: String) {
         guard !manual && !completed else { return }
         guard let code = PairingCode.parse(text) else {
-            error = String(localized: "That is not a Tether pairing code.")
+            error = String(localized: "That is not a Homecell pairing code.")
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             return
         }
@@ -1604,7 +1604,7 @@ struct ManualPairingView: View {
                         Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.orange)
                             .accessibilityIdentifier("pairing.manual.error")
                     } else {
-                        Text("Paste a pairing link or type the code from Tether on your Android phone.")
+                        Text("Paste a pairing link or type the code from Homecell on your Android phone.")
                     }
                 }
             }

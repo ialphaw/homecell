@@ -72,11 +72,11 @@ object UssdRoute {
 
     /** What a client is told after a refusal ([count]: refusals in a row now, [adb]: Tether's adb is paired). */
     fun refusedNote(count: Int, adb: Boolean): String = when {
-        !adb -> "$REFUSED. Some carriers answer only codes dialed on the phone: with Wireless debugging paired in Tether, " +
-            "Tether dials them after $REFUSALS refusals"
-        count >= REFUSALS -> "$REFUSED. Send it again: from now on Tether dials codes on this SIM as the phone's own dialer " +
+        !adb -> "$REFUSED. Some carriers answer only codes dialed on the phone: with Wireless debugging paired in Homecell, " +
+            "Homecell dials them after $REFUSALS refusals"
+        count >= REFUSALS -> "$REFUSED. Send it again: from now on Homecell dials codes on this SIM as the phone's own dialer " +
             "does and reads the answer from its screen"
-        else -> "$REFUSED. If it refuses once more, Tether dials codes on this SIM as the phone's own dialer does"
+        else -> "$REFUSED. If it refuses once more, Homecell dials codes on this SIM as the phone's own dialer does"
     }
 }
 

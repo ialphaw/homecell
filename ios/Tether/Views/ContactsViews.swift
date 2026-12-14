@@ -48,7 +48,7 @@ struct ContactsView: View {
                 if model.contactsSource == .iphone && model.phoneContactsAccess == .denied {
                     VStack(spacing: 12) {
                         EmptyStateView("No Access to Contacts", systemImage: "person.crop.circle.badge.xmark",
-                                       description: Text("Allow Cellular to use your contacts in Settings."))
+                                       description: Text("Allow Homecell to use your contacts in Settings."))
                         Button("Open Settings") {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                         }

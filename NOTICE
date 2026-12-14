@@ -1,4 +1,7 @@
-Tether
+Homecell
+Copyright (c) 2026 The Homecell authors. Licensed under the MIT License (see LICENSE).
+
+Homecell is a fork of Tether (https://github.com/amirwmr/tether).
 Copyright (c) 2026 The Tether authors. Licensed under the MIT License (see LICENSE).
 
 Tether's source code contains no third-party code. The Android apps are built with these libraries, fetched by
