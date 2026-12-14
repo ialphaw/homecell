@@ -283,7 +283,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
                     if (!app.lists.isMuted(s.thread)) wake(it)
                 }
                 if (s.box == 1 && !testNumber && !app.lists.isMuted(s.thread))
-                    app.relay.pushLazy(json = { RelayPush.sms(s.body) })
+                    app.relay.pushLazy(json = { RelayPush.sms(app.contacts.nameFor(s.addr) ?: s.addr, s.body) })
             }
         }
         // Start from the newest row now, so the first call logged after a restart is pushed live too.

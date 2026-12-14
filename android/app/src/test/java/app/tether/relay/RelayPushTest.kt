@@ -49,19 +49,25 @@ class RelayPushTest {
         assertTrue(frame.getBoolean("force"))
     }
 
-    @Test fun smsCarriesOnlyTheCodeNeverSenderOrText() {
-        val withCode = JSONObject(RelayPush.sms("Your code is 482913. Do not share"))
-        assertEquals("Cellular", withCode.getString("title"))
-        assertEquals("New message · code 482913", withCode.getString("body"))
+    @Test fun smsShowsSenderAndTextLikeAMessageAlert() {
+        val withCode = JSONObject(RelayPush.sms("Bank Mellat", "Your code is 482913. Do not share"))
+        assertEquals("Bank Mellat", withCode.getString("title"))
+        assertEquals("Your code is 482913. Do not share", withCode.getString("body"))
         assertEquals("482913", withCode.getString("copy"))
         assertEquals("sms", withCode.getString("group"))
         assertEquals("tether://messages", withCode.getString("url"))
-        assertFalse(withCode.toString().contains("Do not share"))
 
-        val plain = JSONObject(RelayPush.sms("salam, kojaii?"))
-        assertEquals("New message", plain.getString("body"))
+        val plain = JSONObject(RelayPush.sms("+989121234567", "salam, kojaii?"))
+        assertEquals("+989121234567", plain.getString("title"))
+        assertEquals("salam, kojaii?", plain.getString("body"))
         assertFalse(plain.has("copy"))
-        assertFalse(plain.toString().contains("kojaii"))
+    }
+
+    @Test fun smsBodyIsCutToTheLimit() {
+        val long = JSONObject(RelayPush.sms("A", "x".repeat(RelayPush.SMS_BODY_MAX + 50))).getString("body")
+        assertEquals(RelayPush.SMS_BODY_MAX, long.length)
+        assertTrue(long.endsWith("…"))
+        assertEquals("New message", JSONObject(RelayPush.sms("A", "  ")).getString("body"))
     }
 
     @Test fun testPushKeepsItsBodyUnderTheCellularTitle() {

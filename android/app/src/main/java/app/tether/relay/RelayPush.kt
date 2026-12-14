@@ -29,12 +29,17 @@ object RelayPush {
         .put("force", true)
         .toString()
 
-    /** The Bark SMS JSON: "New message", plus a detected one-time code (body and `copy`); never the sender or text. */
-    fun sms(text: String): String {
+    /**
+     * The Bark SMS JSON, like an iPhone message alert: the sender (contact name, else number) as the title and the
+     * text as the body, cut to [SMS_BODY_MAX] characters. A detected one-time code also goes in `copy`.
+     * The relay encrypts the payload with the Bark key, so only the iPhone reads the text.
+     */
+    fun sms(sender: String, text: String): String {
         val code = oneTimeCode(text)
+        val body = text.trim().ifEmpty { "New message" }
         return JSONObject()
-            .put("title", TITLE)
-            .put("body", if (code == null) "New message" else "New message · code $code")
+            .put("title", sender)
+            .put("body", if (body.length > SMS_BODY_MAX) body.take(SMS_BODY_MAX - 1) + "…" else body)
             .put("group", "sms")
             .put("url", MESSAGES_URL)
             .put("level", "timeSensitive")
@@ -104,6 +109,9 @@ object RelayPush {
 
     private const val TITLE = "Cellular"
     private const val MESSAGES_URL = "tether://messages"
+
+    /** Longest SMS text a push carries; the encrypted payload must stay under Apple's 4 KB push limit. */
+    const val SMS_BODY_MAX = 500
     private const val HEX = "0123456789ABCDEF"
     private val OTP_PATTERN = Regex(
         "(?<![0-9\\u06F0-\\u06F9\\u0660-\\u0669])[0-9\\u06F0-\\u06F9\\u0660-\\u0669]{4,8}(?![0-9\\u06F0-\\u06F9\\u0660-\\u0669])",
