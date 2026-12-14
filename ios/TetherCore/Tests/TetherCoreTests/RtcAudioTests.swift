@@ -131,6 +131,29 @@ final class RtcAudioTests: XCTestCase {
         XCTAssertEqual(health.unhealthyFor(at: 2_450), 50)
     }
 
+    func testRelayDropKeepsRtcOnlyForActiveRelayCalls() {
+        XCTAssertEqual(RtcRelayContinuityPolicy.linkDropAction(callActive: true, overRelay: true), .keepRtc)
+        XCTAssertEqual(RtcRelayContinuityPolicy.linkDropAction(callActive: true, overRelay: false), .stopRtc)
+        XCTAssertEqual(RtcRelayContinuityPolicy.linkDropAction(callActive: false, overRelay: true), .stopRtc)
+    }
+
+    func testLinkBackReattachesAnOpenHealthyRtcChannelAndReoffersOtherwise() {
+        XCTAssertEqual(RtcRelayContinuityPolicy.linkBackAction(dataChannelOpen: true, rtcHealthy: true), .reattach)
+        XCTAssertEqual(RtcRelayContinuityPolicy.linkBackAction(dataChannelOpen: false, rtcHealthy: true), .reoffer)
+        XCTAssertEqual(RtcRelayContinuityPolicy.linkBackAction(dataChannelOpen: true, rtcHealthy: false), .reoffer)
+    }
+
+    func testGraceEndsCallOnlyWhenDisconnectedAndRtcAudioIsStale() {
+        XCTAssertFalse(RtcRelayContinuityPolicy.shouldEndCallAfterGrace(
+            linkConnected: true, nowMilliseconds: 11_000, lastRtcAudioAt: nil))
+        XCTAssertFalse(RtcRelayContinuityPolicy.shouldEndCallAfterGrace(
+            linkConnected: false, nowMilliseconds: 10_999, lastRtcAudioAt: 8_000))
+        XCTAssertTrue(RtcRelayContinuityPolicy.shouldEndCallAfterGrace(
+            linkConnected: false, nowMilliseconds: 11_000, lastRtcAudioAt: 8_000))
+        XCTAssertTrue(RtcRelayContinuityPolicy.shouldEndCallAfterGrace(
+            linkConnected: false, nowMilliseconds: 11_000, lastRtcAudioAt: nil))
+    }
+
     func testRetryDelaySchedule() {
         XCTAssertEqual((0...4).map(RtcRetry.delay(attempt:)), [500, 1_000, 2_000, 4_000, 4_000])
         XCTAssertEqual(RtcRetry.setupTimeoutMilliseconds, 6_000)

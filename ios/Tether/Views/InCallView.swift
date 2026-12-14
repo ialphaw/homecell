@@ -98,12 +98,16 @@ struct InCallView: View {
             .accessibilityLabel(Text("Hide call screen"))
             .accessibilityIdentifier("incall.hide")
             Spacer()
-            if let sim = model.simName(call.sub) {
-                Label(sim, systemImage: "simcard")
-                    .font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 12).frame(height: 32)
-                    .callGlass(in: Capsule())
+            HStack(spacing: 8) {
+                if let sim = model.simName(call.sub) {
+                    Label(sim, systemImage: "simcard")
+                        .font(.footnote.weight(.semibold))
+                }
+                ConnectionQualityGlyph(quality: model.uiLinkQuality)
+                    .accessibilityIdentifier("incall.quality")
             }
+            .padding(.horizontal, 12).frame(height: 32)
+            .callGlass(in: Capsule())
         }
     }
 
@@ -122,7 +126,7 @@ struct InCallView: View {
                     .font(.system(size: 32, weight: .regular))
                     .lineLimit(1).minimumScaleFactor(0.5)
             }
-            CallStatusText(call: call)
+            CallStatusText(call: call, reconnecting: model.uiIsReconnecting, showsReconnectingSpinner: true)
                 .font(.system(size: call.state == "ended" ? 28 : 17,
                               weight: call.state == "ended" ? .semibold : .regular))
                 .opacity(call.state == "ended" ? 1 : 0.75)
@@ -277,10 +281,23 @@ struct InCallView: View {
 /// "calling…", "00:42", "on hold", "Call ended" – ticking once a second.
 struct CallStatusText: View {
     let call: CallScreen
+    var reconnecting = false
+    var showsReconnectingSpinner = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            Text(status(at: ctx.date)).monospacedDigit()
+            if reconnecting && call.state != "ended" {
+                HStack(spacing: 6) {
+                    if showsReconnectingSpinner {
+                        ProgressView().controlSize(.mini).tint(.white).accessibilityHidden(true)
+                    }
+                    Text("Reconnecting…").monospacedDigit()
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Reconnecting…"))
+            } else {
+                Text(status(at: ctx.date)).monospacedDigit()
+            }
         }
     }
 

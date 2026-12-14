@@ -10,6 +10,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RtcAudioPathTest {
+    @Test fun anOpenRtcPathIsParkedOnlyForABridgedCall() {
+        assertEquals(RtcLinkDropDisposition.PARK, rtcLinkDropDisposition(bridgedCall = true, dataChannelOpen = true))
+        assertEquals(RtcLinkDropDisposition.CLOSE, rtcLinkDropDisposition(bridgedCall = false, dataChannelOpen = true))
+        assertEquals(RtcLinkDropDisposition.CLOSE, rtcLinkDropDisposition(bridgedCall = true, dataChannelOpen = false))
+    }
+
+    @Test fun aHealthyRtcPathReattachesOnlyToItsOriginalPeer() {
+        assertEquals(RtcLinkBackDisposition.REATTACH, rtcLinkBackDisposition(samePeerKey = true, channelHealthy = true))
+        assertEquals(RtcLinkBackDisposition.REOFFER, rtcLinkBackDisposition(samePeerKey = false, channelHealthy = true))
+        assertEquals(RtcLinkBackDisposition.REOFFER, rtcLinkBackDisposition(samePeerKey = true, channelHealthy = false))
+    }
+
     @Test fun offerForExistingAttemptIsTreatedAsIceRestart() {
         assertEquals(RtcOfferDisposition.ICE_RESTART, rtcOfferDisposition("attempt-1", "attempt-1"))
         assertEquals(RtcOfferDisposition.NEW_ATTEMPT, rtcOfferDisposition("attempt-1", "attempt-2"))

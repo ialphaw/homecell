@@ -435,3 +435,10 @@
 "Internet pairing enables Bark call notifications." = "İnternet üzerinden eşleştirme Bark arama bildirimlerini etkinleştirir.";
 "Pair over an Internet link to receive call notifications when this iPhone is away from the Android phone." = "iPhone Android telefondan uzaktayken arama bildirimi almak için İnternet üzerinden eşleştirin.";
 "Connect the Android phone to check call audio." = "Arama sesini kontrol etmek için Android telefonu bağlayın.";
+"Reconnecting…" = "Yeniden bağlanılıyor…";
+"Excellent" = "Mükemmel";
+"Good" = "İyi";
+"Fair" = "Orta";
+"Poor" = "Zayıf";
+"No connection" = "Bağlantı yok";
+"Connection: %@" = "Bağlantı: %@";

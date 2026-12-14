@@ -28,7 +28,14 @@ enum WebRtcSupport {
         let description: String
     }
 
-    private static let factory = RTCPeerConnectionFactory()
+    /// Data channels only: WebRTC's own audio stays off, so it never sets the audio session's category (that reset
+    /// the call's speaker choice mid-call) nor activates the session; CallKit and CallAudio own it.
+    private static let factory: RTCPeerConnectionFactory = {
+        let audio = RTCAudioSession.sharedInstance()
+        audio.useManualAudio = true
+        audio.isAudioEnabled = false
+        return RTCPeerConnectionFactory()
+    }()
 
     static let stunOnlyServers = [RTCIceServer(urlStrings: ["stun:stun.cloudflare.com:3478"])]
 

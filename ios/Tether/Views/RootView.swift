@@ -170,38 +170,45 @@ private struct LinkStatusBadge: View {
             router.tab = .link
         } label: {
             HStack(spacing: 8) {
-                if model.linkState.isConnected, let s = model.status {
+                if model.uiLinkIsConnected {
                     Circle().fill(.green).frame(width: 7, height: 7)
-                    ForEach(s.sims) { sim in SimStatus(sim: sim, showName: false) }
-                    HStack(spacing: 3) {
-                        Image(systemName: s.charging ? "battery.100.bolt" : batteryIcon(s.battery))
-                        Text("\(s.battery)%").font(.caption2.monospacedDigit())
+                    ConnectionQualityGlyph(quality: model.uiLinkQuality)
+                        .accessibilityIdentifier("link.quality")
+                    if let s = model.status {
+                        ForEach(s.sims) { sim in SimStatus(sim: sim, showName: false) }
+                        HStack(spacing: 3) {
+                            Image(systemName: s.charging ? "battery.100.bolt" : batteryIcon(s.battery))
+                            Text("\(s.battery)%").font(.caption2.monospacedDigit())
+                        }
+                        .foregroundStyle(s.battery <= 15 && !s.charging ? Color.red : Color.secondary)
                     }
-                    .foregroundStyle(s.battery <= 15 && !s.charging ? Color.red : Color.secondary)
                 } else {
                     if waiting {
                         ProgressView().controlSize(.mini).tint(.orange)
                     } else {
                         Image(systemName: "exclamationmark.circle.fill")
                     }
-                    Text(verbatim: linkStateDescription(model.linkState, isPaired: true))
+                    Text(verbatim: model.uiIsReconnecting
+                        ? String(localized: "Connecting…")
+                        : linkStateDescription(model.linkState, isPaired: true))
                         .font(.footnote.weight(.semibold))
                 }
             }
             .font(.caption2)
-            .foregroundStyle(model.linkState.isConnected ? Color.primary : (waiting ? Color.orange : Color.red))
+            .foregroundStyle(model.uiLinkIsConnected ? Color.primary : (waiting ? Color.orange : Color.red))
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .glassEffect(
-                model.linkState.isConnected
+                model.uiLinkIsConnected
                     ? .regular.interactive()
                     : .regular.tint((waiting ? Color.orange : Color.red).opacity(0.15)).interactive(),
                 in: .capsule
             )
             .contentTransition(.opacity)
             .animation(.smooth, value: model.linkState)
+            .animation(.smooth, value: model.uiIsReconnecting)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -209,9 +216,10 @@ private struct LinkStatusBadge: View {
     }
 
     private var waiting: Bool {
+        if model.uiIsReconnecting { return true }
         switch model.linkState {
-        case .connecting, .handshaking, .searching: true
-        default: false
+        case .connecting, .handshaking, .searching: return true
+        default: return false
         }
     }
 
@@ -308,7 +316,7 @@ private struct CallBottomAccessory: View {
                         Text(displayName(call) + (extra > 0 ? "  +\(extra)" : ""))
                             .font(compact ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
                             .lineLimit(1)
-                        CallStatusText(call: call)
+                        CallStatusText(call: call, reconnecting: model.uiIsReconnecting)
                             .font(.caption)
                             .foregroundStyle(call.state == "ringing" ? Color.green : Color.secondary)
                             .lineLimit(1)
@@ -319,6 +327,9 @@ private struct CallBottomAccessory: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("call.return")
+
+            ConnectionQualityGlyph(quality: model.uiLinkQuality)
+                .accessibilityIdentifier("call.quality")
 
             if call.state == "ringing" && call.incoming {
                 glyphButton("phone.down.fill", fill: .red, label: "Decline", id: "call.accessory.decline") {
@@ -444,6 +455,27 @@ struct SignalBars: View {
             }
         }
         .accessibilityLabel(Text("Signal \(level) of 4"))
+    }
+}
+
+struct ConnectionQualityGlyph: View {
+    let quality: LinkQuality
+
+    var body: some View {
+        Image(systemName: "cellularbars", variableValue: Double(quality.bars) / 4)
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(quality.label == .poor ? Color.orange : Color.primary)
+            .accessibilityLabel(Text("Connection: \(localizedLabel)"))
+    }
+
+    private var localizedLabel: String {
+        switch quality.label {
+        case .excellent: String(localized: "Excellent")
+        case .good: String(localized: "Good")
+        case .fair: String(localized: "Fair")
+        case .poor: String(localized: "Poor")
+        case .noConnection: String(localized: "No connection")
+        }
     }
 }
 

@@ -275,10 +275,12 @@ public final class TetherLink: NSObject {
 
     public func sendAudio(_ frame: AudioFrame) {
         queue.async {
-            guard self.state.isConnected, let session = self.session else { return }
             let sidePath = self.audioSidePath
-            if self.transport == "relay" {
+            if self.transport == "relay" || !self.state.isConnected {
                 _ = sidePath?.trySendAudio(frame)
+            }
+            guard self.state.isConnected, let session = self.session else { return }
+            if self.transport == "relay" {
                 let now = Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000)
                 if self.relayAudioBacklog.shouldDropNewFrame(at: now) {
                     sidePath?.didDropRelayAudio()

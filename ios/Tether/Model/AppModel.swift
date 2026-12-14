@@ -255,7 +255,9 @@ final class AppModel {
     #endif
     var activeCalls: [String: CallInfo] = [:] {
         didSet {
+            if oldValue.isEmpty && !activeCalls.isEmpty { rtcAudioPath.resetCallStats() }
             if activeCalls.isEmpty {
+                relayCallLinkDropped = false
                 cancelCallLinkGrace()
                 relayCallStallPolicy.reset()
             }
@@ -265,6 +267,7 @@ final class AppModel {
     private static let defaultCallLinkGraceDuration = Duration.seconds(8)
     @ObservationIgnored private var callLinkGraceTask: Task<Void, Never>?
     @ObservationIgnored private var callLinkDroppedAt: UInt64?
+    @ObservationIgnored private var relayCallLinkDropped = false
     @ObservationIgnored private var relayCallWatchdog: Task<Void, Never>?
     @ObservationIgnored private var relayCallStallPolicy = RelayCallStallPolicy()
     /// A shorter grace is available to deterministic AppModel tests.
@@ -735,6 +738,8 @@ final class AppModel {
         relayCallWatchdogProbeForTests = nil
         relayCallWatchdogReconnectForTests = nil
         rtcAudioPath.stop()
+        rtcAudioPath.resetCallStats()
+        relayCallLinkDropped = false
         if linkState.isConnected {
             activeCalls = [:]
             linkChanged(.searching)
@@ -1084,13 +1089,30 @@ final class AppModel {
     func linkChanged(_ s: TetherLink.State) {
         if AppModel.demoLinked { return }   // the demo's link stays up whatever the simulator's Bluetooth says
         let wasConnected = linkState.isConnected
+        let previousTransport: String?
+        if case .connected(let transport) = linkState { previousTransport = transport }
+        else { previousTransport = nil }
         linkState = s
         AppEvents.shared.add("link state: \(s.reportName)")
         if case .connected(let t) = s {
+            let restoringRelayCall = t == "relay" && relayCallLinkDropped && calls.hasCalls
+            relayCallLinkDropped = false
+            rtcAudioPath.relayDidReconnect()
             extensionPort.transport = t
-            if t != "relay" { rtcAudioPath.stop() }
+            if t != "relay" {
+                rtcAudioPath.stop()
+            } else if restoringRelayCall {
+                rtcAudioPath.relayLinkRestored()
+            }
         } else {
-            rtcAudioPath.stop()
+            let overRelay = previousTransport == "relay" || relayCallLinkDropped
+            if RtcRelayContinuityPolicy.linkDropAction(callActive: calls.hasCalls, overRelay: overRelay) == .keepRtc {
+                relayCallLinkDropped = true
+                rtcAudioPath.relayDidDrop()
+            } else {
+                relayCallLinkDropped = false
+                rtcAudioPath.stop()
+            }
         }
         if s.isConnected && !wasConnected {
             cancelCallLinkGrace(reconnected: true)
@@ -1133,13 +1155,28 @@ final class AppModel {
         let grace = callLinkGraceDurationForTests ?? Self.defaultCallLinkGraceDuration
         callLinkGraceTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: grace) } catch { return }
-            guard let self, !Task.isCancelled, self.callLinkGraceTask != nil, !self.linkState.isConnected else { return }
-            self.callLinkGraceTask = nil
-            self.callLinkDroppedAt = nil
-            LinkJournal.shared.add("link not back within 8 s: ending calls here")
-            self.calls.linkLost()
-            self.activeCalls = [:]
-            self.remoteCalls = []
+            guard let self else { return }
+            while true {
+                guard !Task.isCancelled, self.callLinkGraceTask != nil else { return }
+                let connected = self.linkState.isConnected
+                guard !connected else { return }
+                let now = Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000)
+                guard RtcRelayContinuityPolicy.shouldEndCallAfterGrace(
+                    linkConnected: connected,
+                    nowMilliseconds: now,
+                    lastRtcAudioAt: self.rtcAudioPath.lastRtcAudioReceivedAt
+                ) else {
+                    do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                    continue
+                }
+                self.callLinkGraceTask = nil
+                self.callLinkDroppedAt = nil
+                LinkJournal.shared.add("link not back and WebRTC audio idle for 3 s: ending calls here")
+                self.calls.linkLost()
+                self.activeCalls = [:]
+                self.remoteCalls = []
+                return
+            }
         }
     }
 
@@ -1497,5 +1534,53 @@ final class LinkBridge: TetherLinkDelegate {
 
     func link(_ link: TetherLink, didFail reason: String) {
         DispatchQueue.main.async { MainActor.assumeIsolatedCompat { AppModel.shared.linkFailed(reason) } }
+    }
+}
+// MARK: UI status
+extension AppModel {
+    var uiIsReconnecting: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-TetherDemoReconnecting") { return true }
+        #endif
+        return callLinkGraceTask != nil && !linkState.isConnected
+    }
+
+    var uiLinkIsConnected: Bool {
+        linkState.isConnected && !uiIsReconnecting
+    }
+
+    var uiLastRoundTripMs: Double? { link.lastRoundTripMs.map(Double.init) }
+
+    var uiRecentLossFraction: Double {
+        let stats = lastAudioStats
+        let lost = Double(stats?.lost ?? 0)
+        let received = Double(stats?.frames ?? 0)
+        return lost + received > 0 ? lost / (lost + received) : 0
+    }
+
+    var uiRecentWorstGapMs: Double? { lastAudioStats?.worstGapMs }
+
+    var uiLinkQuality: LinkQuality {
+        let transport: LinkQuality.Transport?
+        if uiLinkIsConnected, case .connected(let name) = linkState {
+            transport = name == "relay" ? .relay : .bluetooth
+        } else {
+            transport = nil
+        }
+
+        let path: LinkQuality.Path
+        if case .webrtc = rtcAudioPath.state {
+            path = .webrtc
+        } else {
+            path = .relay
+        }
+
+        return LinkQuality.evaluate(
+            transport: transport,
+            path: path,
+            lastRoundTripMs: uiLastRoundTripMs,
+            recentLossFraction: uiRecentLossFraction,
+            recentWorstGapMs: uiRecentWorstGapMs
+        )
     }
 }

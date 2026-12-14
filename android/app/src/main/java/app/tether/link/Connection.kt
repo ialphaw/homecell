@@ -274,8 +274,8 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
     }
 
     /** Delivers authenticated RTC audio under the same connection monitor as decrypted relay records. */
-    fun deliverSideAudio(payload: ByteArray) = synchronized(this) {
-        if (state == State.UP) listener.onAudio(this, payload)
+    fun deliverSideAudio(payload: ByteArray, allowClosed: Boolean = false) = synchronized(this) {
+        if (state == State.UP || allowClosed) listener.onAudio(this, payload)
     }
 
     private fun handle(r: Record) {

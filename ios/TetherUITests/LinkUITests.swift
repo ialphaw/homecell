@@ -262,4 +262,20 @@ final class LinkUITests: TetherUITestCase {
         let data = scrollTo(app.switches["Mobile data"])
         XCTAssertFalse(data.isEnabled, "Mobile data can be switched without the Android phone")
     }
+
+    func testStatusPillShowsAccessibleQualityWhenConnected() {
+        launch()
+        openTab("Recents")
+        let badge = wait(element("link.badge"), "the navigation status pill did not appear")
+        XCTAssertTrue(badge.label.contains("Connection: Excellent"), "the quality label is missing: \(badge.label)")
+        captureScreenshot("status-pill-with-bars")
+    }
+
+    func testStatusPillShowsConnectingDuringCallGrace() {
+        launch(["-TetherDemoCall", "-TetherDemoReconnecting"])
+        tap(element("incall.hide"))
+        let badge = wait(element("link.badge"), "the navigation status pill did not appear")
+        XCTAssertTrue(badge.label.contains("Connecting…"), "the drop was not reflected in the pill: \(badge.label)")
+        XCTAssertFalse(badge.label.contains("Connected"), "the pill kept showing Connected after the drop")
+    }
 }

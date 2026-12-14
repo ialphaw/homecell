@@ -148,3 +148,59 @@ final class LinkStartTests: XCTestCase {
         XCTAssertEqual(ServicesChanged.action(settingUp: false, hasSession: false, transport: "none"), .ignore)
     }
 }
+
+final class LinkQualityTests: XCTestCase {
+    private func quality(
+        transport: LinkQuality.Transport? = .relay,
+        rtt: Double?,
+        loss: Double,
+        gap: Double? = nil
+    ) -> LinkQuality {
+        LinkQuality.evaluate(
+            transport: transport,
+            path: .webrtc,
+            lastRoundTripMs: rtt,
+            recentLossFraction: loss,
+            recentWorstGapMs: gap
+        )
+    }
+
+    func testDisconnectedHasNoBars() {
+        let result = quality(transport: nil, rtt: 1, loss: 0)
+        XCTAssertEqual(result.bars, 0)
+        XCTAssertEqual(result.label, .noConnection)
+    }
+
+    func testBluetoothWithoutLossIsExcellentWithoutRoundTripSample() {
+        let result = quality(transport: .bluetooth, rtt: nil, loss: 0)
+        XCTAssertEqual(result.bars, 4)
+        XCTAssertEqual(result.label, .excellent)
+    }
+
+    func testRoundTripAndLossThresholdsAreStrict() {
+        let cases: [(rtt: Double, loss: Double, bars: Int, label: LinkQuality.Label)] = [
+            (149.9, 0.019, 4, .excellent),
+            (150, 0.019, 3, .good),
+            (299.9, 0.049, 3, .good),
+            (300, 0.049, 2, .fair),
+            (599.9, 0.099, 2, .fair),
+            (600, 0.099, 1, .poor),
+            (100, 0.02, 3, .good),
+            (100, 0.05, 2, .fair),
+            (100, 0.10, 1, .poor)
+        ]
+
+        for sample in cases {
+            let result = quality(rtt: sample.rtt, loss: sample.loss)
+            XCTAssertEqual(result.bars, sample.bars, "RTT \(sample.rtt), loss \(sample.loss)")
+            XCTAssertEqual(result.label, sample.label, "RTT \(sample.rtt), loss \(sample.loss)")
+        }
+    }
+
+    func testRecentLongGapCapsQualityAtTwoBars() {
+        XCTAssertEqual(quality(rtt: 100, loss: 0, gap: 1_500).bars, 4)
+        let result = quality(rtt: 100, loss: 0, gap: 1_501)
+        XCTAssertEqual(result.bars, 2)
+        XCTAssertEqual(result.label, .fair)
+    }
+}

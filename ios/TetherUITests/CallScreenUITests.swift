@@ -102,4 +102,18 @@ final class CallScreenUITests: TetherUITestCase {
         launch(["-TetherDemoCall", "-TetherDemoNoWifi"])
         wait(element("incall.noAudio"), "no notice when the Android phone's audio helper cannot start without Wi-Fi")
     }
+
+    func testReconnectingStatusShowsOnCallScreenAndCallBar() {
+        launch(["-TetherDemoCall", "-TetherDemoReconnecting"])
+        let status = wait(element("incall.status"), "the call screen did not show its status")
+        XCTAssertEqual(status.label, "Reconnecting…")
+        XCTAssertTrue(element("incall.quality").exists, "the call screen has no connection-quality glyph")
+        captureScreenshot("call-screen-reconnecting")
+
+        tap(element("incall.hide"))
+        let callBar = wait(element("call.return"), "the call bar did not return")
+        XCTAssertTrue(callBar.label.contains("Reconnecting…"), "the call bar did not replace its subtitle: \(callBar.label)")
+        XCTAssertTrue(element("call.quality").exists, "the call bar has no connection-quality glyph")
+        captureScreenshot("call-bar-reconnecting")
+    }
 }

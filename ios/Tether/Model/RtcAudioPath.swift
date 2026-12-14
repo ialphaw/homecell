@@ -19,6 +19,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         var rtcSwitches: Int
         var rtcRestarts: Int
         var rtcReconnects: Int
+        var rtcSurvivedRelayDrops: Int
         var relayDroppedBacklog: Int
     }
 
@@ -29,6 +30,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         var rtcSwitches = 0
         var rtcRestarts = 0
         var rtcReconnects = 0
+        var rtcSurvivedRelayDrops = 0
         var relayDroppedBacklog = 0
 
         mutating func recordPath(_ newPath: String) {
@@ -47,6 +49,8 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
     @ObservationIgnored private var sendHealth = RtcHealth()
     @ObservationIgnored private var metrics = Metrics()
     @ObservationIgnored private var pendingRtcFrames: [ReceivedFrameKey: Int] = [:]
+    @ObservationIgnored private var lastRtcAudioReceivedAtValue: Int64?
+    @ObservationIgnored private var relayDropActive = false
 
     @ObservationIgnored private var peerConnection: RTCPeerConnection?
     @ObservationIgnored private var peerDelegate: WebRtcPeerDelegate?
@@ -125,17 +129,63 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         metrics.relayDroppedBacklog += 1
     }
 
+    var lastRtcAudioReceivedAt: Int64? {
+        lock.lock(); defer { lock.unlock() }
+        return lastRtcAudioReceivedAtValue
+    }
+
     func statsSnapshot() -> StatsSnapshot {
         lock.lock(); defer { lock.unlock() }
         return StatsSnapshot(path: metrics.path, rtcFramesTx: metrics.rtcFramesTx,
                              relayFramesTx: metrics.relayFramesTx, rtcSwitches: metrics.rtcSwitches,
                              rtcRestarts: metrics.rtcRestarts, rtcReconnects: metrics.rtcReconnects,
+                             rtcSurvivedRelayDrops: metrics.rtcSurvivedRelayDrops,
                              relayDroppedBacklog: metrics.relayDroppedBacklog)
+    }
+
+    @MainActor func resetCallStats() {
+        lock.lock(); defer { lock.unlock() }
+        metrics = Metrics()
+        pendingRtcFrames.removeAll(keepingCapacity: true)
+        lastRtcAudioReceivedAtValue = nil
+        relayDropActive = false
+    }
+
+    @MainActor func relayDidDrop() {
+        lock.lock(); defer { lock.unlock() }
+        relayDropActive = true
+    }
+
+    @MainActor func relayDidReconnect() {
+        lock.lock(); defer { lock.unlock() }
+        let open = sendChannel?.readyState == .open
+        if relayDropActive && RtcRelayContinuityPolicy.linkBackAction(
+            dataChannelOpen: open,
+            rtcHealthy: sendHealth.isHealthy(at: Self.monotonicMilliseconds())
+        ) == .reattach {
+            metrics.rtcSurvivedRelayDrops += 1
+        }
+        relayDropActive = false
+    }
+
+    @MainActor func relayLinkRestored() {
+        guard desired, link.currentTransport == "relay" else { return }
+        start()
     }
 
     @MainActor func start() {
         guard link.currentTransport == "relay" else { stop(); return }
-        if desired { stop() }
+        if desired {
+            lock.lock()
+            let open = sendChannel?.readyState == .open
+            let health = sendHealth
+            lock.unlock()
+            if RtcRelayContinuityPolicy.linkBackAction(
+                dataChannelOpen: open,
+                rtcHealthy: health.isHealthy(at: Self.monotonicMilliseconds())
+            ) == .reattach { return }
+            stop()
+        }
         desired = true
         retryCount = 0
         reconnectPending = false
@@ -143,7 +193,6 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         routeName = "unknown"
         failureReason = nil
         lock.lock()
-        metrics = Metrics()
         pendingRtcFrames.removeAll(keepingCapacity: true)
         lock.unlock()
         beginAttempt()
@@ -197,7 +246,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
 
     @MainActor private func beginAttempt() {
         guard desired else { return }
-        guard link.currentTransport == "relay" else { stop(); return }
+        guard link.currentTransport == "relay" else { state = .relay; return }
         guard let cipher = link.rtcAudioCipher() else {
             state = .relay
             scheduleRetry()
@@ -415,6 +464,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
             lock.lock()
             guard sendAttemptID == id else { lock.unlock(); return }
             sendHealth.received(at: now)
+            lastRtcAudioReceivedAtValue = now
             pendingRtcFrames[ReceivedFrameKey(frame), default: 0] += 1
             lock.unlock()
             link.deliverSideAudio(frame)
@@ -534,7 +584,8 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
             try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled, let self else { return }
             self.retryTask = nil
-            guard self.desired, self.link.currentTransport == "relay" else { self.stop(); return }
+            guard self.desired else { return }
+            guard self.link.currentTransport == "relay" else { self.state = .relay; return }
             self.beginAttempt()
         }
     }

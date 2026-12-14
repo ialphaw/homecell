@@ -46,6 +46,10 @@ import app.tether.relay.RelayCallPushTracker
 import app.tether.relay.RelayPush
 import app.tether.relay.RelayTransport
 import app.tether.relay.RtcAudioPath
+import app.tether.relay.RtcLinkBackDisposition
+import app.tether.relay.RtcLinkDropDisposition
+import app.tether.relay.rtcLinkBackDisposition
+import app.tether.relay.rtcLinkDropDisposition
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -151,15 +155,71 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     }
     private val extLinks = ConcurrentHashMap<Connection, ExtensionLink>()
     private val rtcAudioPaths = ConcurrentHashMap<Connection, RtcAudioPath>()
+    private val parkedRtcAudioPaths = ConcurrentHashMap<String, RtcAudioPath>()
+    private val rtcPathLock = Any()
 
     private fun rtcAudioPath(c: Connection): RtcAudioPath? {
         if (c.transport.label != "relay") return null
         return rtcAudioPaths.computeIfAbsent(c) { RtcAudioPath(app, c, app.relayStore, app.relayHttp) }
     }
 
+    private data class RtcPathHandover(val old: Connection, val path: RtcAudioPath)
+
+    /** Move a healthy path to the replacement link; keep its old map entry until AudioSession moves its target. */
+    private fun prepareRtcPathHandover(new: Connection, possibleOlds: List<Connection>): RtcPathHandover? =
+        synchronized(rtcPathLock) {
+            val peer = peerHex(new) ?: return@synchronized null
+            val source = possibleOlds.firstNotNullOfOrNull { old -> rtcAudioPaths[old]?.let { old to it } }
+                ?: parkedRtcAudioPaths[peer]?.let { it.attachedConnection() to it }
+                ?: return@synchronized null
+            val (old, path) = source
+            val newPeerKey = new.peerKey
+            val samePeer = newPeerKey != null && path.attachedConnection().peerKey?.contentEquals(newPeerKey) == true
+            val action = rtcLinkBackDisposition(samePeer, path.hasHealthyDataChannel())
+            if (action != RtcLinkBackDisposition.REATTACH || !path.reattach(new)) {
+                removeRtcAudioPathLocked(path)
+                path.close("relay relink without a healthy RTC channel", terminal = true)
+                return@synchronized null
+            }
+            rtcAudioPaths[new] = path
+            RtcPathHandover(old, path)
+        }
+
+    private fun finishRtcPathHandover(handover: RtcPathHandover, new: Connection) = synchronized(rtcPathLock) {
+        rtcAudioPaths.remove(handover.old, handover.path)
+        peerHex(new)?.let { parkedRtcAudioPaths.remove(it, handover.path) }
+        if (!handover.path.finishReattach(handover.old)) removeRtcAudioPathLocked(handover.path)
+    }
+
+    private fun removeRtcAudioPathLocked(path: RtcAudioPath) {
+        for ((connection, existing) in rtcAudioPaths) if (existing === path) rtcAudioPaths.remove(connection, path)
+        for ((peer, existing) in parkedRtcAudioPaths) if (existing === path) parkedRtcAudioPaths.remove(peer, path)
+    }
+
     private fun closeRtcAudioPath(c: Connection, reason: String, terminal: Boolean = false) {
-        rtcAudioPaths[c]?.close(reason, terminal)
-        if (terminal) rtcAudioPaths.remove(c)
+        synchronized(rtcPathLock) {
+            val path = rtcAudioPaths[c] ?: peerHex(c)?.let { parkedRtcAudioPaths[it] } ?: return
+            path.close(reason, terminal)
+            if (terminal) removeRtcAudioPathLocked(path)
+        }
+    }
+
+    private fun parkOrCloseRtcAudioPath(c: Connection) = synchronized(rtcPathLock) {
+        val path = rtcAudioPaths[c] ?: return@synchronized
+        val peer = peerHex(c)
+        when (rtcLinkDropDisposition(audio.running && audio.target === c, path.hasOpenDataChannel())) {
+            RtcLinkDropDisposition.PARK -> if (peer != null) {
+                path.park()
+                parkedRtcAudioPaths[peer] = path
+            } else {
+                removeRtcAudioPathLocked(path)
+                path.close("link closed without a peer key", terminal = true)
+            }
+            RtcLinkDropDisposition.CLOSE -> {
+                removeRtcAudioPathLocked(path)
+                path.close("link closed", terminal = true)
+            }
+        }
     }
 
     private fun audioPathSummary(c: Connection?, rxDroppedLate: Long): String {
@@ -168,6 +228,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             "relay_frames_tx=${c?.relayAudioTx ?: 0} relay_frames_rx=${c?.relayAudioRx ?: 0} " +
             "rtc_switches=${rtc?.switches ?: 0} rtc_rejected=${rtc?.rejected ?: 0} " +
             "rtc_restarts=${rtc?.restarts ?: 0} rtc_reconnects=${rtc?.reconnects ?: 0} " +
+            "rtc_survived_relay_drops=${rtc?.survivedRelayDrops ?: 0} " +
             "relay_dropped_backlog=${c?.relayAudioDroppedBacklog ?: 0} rx_dropped_late=$rxDroppedLate"
     }
 
@@ -302,12 +363,20 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         app.keys.central(c.peerKey)?.let { c.name = it.name; c.kind = it.kind }
         clientCodecs.known(peerHex(c))?.let { c.codecs = it }
         val olds = conns.filter { it !== c && it.peerKey.contentEquals(c.peerKey) }
+        val linkPeer = peerHex(c)
+        val oldAudioTarget = audio.target?.takeIf { linkPeer != null && peerHex(it) == linkPeer }
+        val handoverCandidates = (olds + listOfNotNull(oldAudioTarget)).distinct()
         conns.add(c)
-        olds.forEach { old ->
-            c.lastAction = maxOf(c.lastAction, old.lastAction)
-            audio.handOver(old, c)
-            old.close("replaced")
+        olds.forEach { old -> c.lastAction = maxOf(c.lastAction, old.lastAction) }
+        val rtcHandover = prepareRtcPathHandover(c, handoverCandidates)
+        handoverCandidates.forEach { old ->
+            audio.handOver(old, c, preserveRtcPath = rtcHandover?.old === old)
         }
+        rtcHandover?.let { handover ->
+            if (handover.old !in handoverCandidates) audio.handOver(handover.old, c, preserveRtcPath = true)
+            finishRtcPathHandover(handover, c)
+        }
+        olds.forEach { it.close("replaced") }
         lastClientSeen = SystemClock.elapsedRealtime()
         LinkService.running?.peripheral?.setLinked(true)
         LinkLog.add("link up (${c.name}, ${c.transport.label}) from ${LinkLog.short(c.transport.address)}")
@@ -338,7 +407,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     }
 
     override fun onClosed(c: Connection) {
-        closeRtcAudioPath(c, "link closed", terminal = true)
+        parkOrCloseRtcAudioPath(c)
         kindPending.remove(c)
         extLinks.remove(c)?.let(extensions::linkDown)
         lastClientSeen = SystemClock.elapsedRealtime()
@@ -1539,8 +1608,12 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         }
 
         /** A client reconnected (new link replacing its old one): the call audio follows it. */
-        fun handOver(old: Connection, new: Connection) {
-            lock.lock(); try { if (owner === old) owner = new } finally { lock.unlock() }
+        fun handOver(old: Connection, new: Connection, preserveRtcPath: Boolean = false) {
+            lock.lock()
+            try {
+                if (owner === old) owner = new
+                if (preserveRtcPath && running && target === old) retarget(new, preserveRtcPath = true)
+            } finally { lock.unlock() }
         }
 
         /** Audio control lock (a ReentrantLock so the ring path can give up waiting for it). */
@@ -1694,7 +1767,9 @@ class Hub(private val app: TetherApp) : ConnectionListener {
                     for (f in frames) {
                         val sq = seq++ and 0xffff
                         sentAt[sq and 1023] = t0
-                        cc.sendAudio(AudioFrame(kk.id, sq, f).encoded())
+                        val payload = AudioFrame(kk.id, sq, f).encoded()
+                        if (cc.isUp) cc.sendAudio(payload)
+                        else rtcAudioPaths[cc]?.sendWhileParked(payload)
                     }
                 }
             }
@@ -1721,20 +1796,20 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             } finally { lock.unlock() }
         }
 
-        private fun retarget(c: Connection) {
+        private fun retarget(c: Connection, preserveRtcPath: Boolean = false) {
             val old = target
             val k = codecFor(c)
             val oldCodec = codec
             target = c
             codec = k
             c.resetAudioPathStats()
-            rtcAudioPaths[c]?.resetStats()
+            if (!preserveRtcPath) rtcAudioPaths[c]?.resetStats()
             seq = 0
             uplinkSequence.reset()
             uplinkMuted = false
             oldCodec?.release()
             old?.takeIf { it !== c }?.let {
-                closeRtcAudioPath(it, "audio.stop")
+                if (!preserveRtcPath) closeRtcAudioPath(it, "audio.stop", terminal = !it.isUp)
                 it.sendUrgent(Message(T.AUDIO_STOP))
             }   // the same link (a new codec): only the new start
             // The same phone back on a new link keeps its fast interval: no slow-down request in between (issue #13).
@@ -1783,7 +1858,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             val t = target
             lastTiming = timingSummary(t)
             reportStats(t, lastTiming, statsBefore)
-            t?.let { closeRtcAudioPath(it, "audio.stop") }
+            t?.let { closeRtcAudioPath(it, "audio.stop", terminal = true) }
             if (sendStop) t?.sendUrgent(Message(T.AUDIO_STOP))
             codec?.release()
             codec = null

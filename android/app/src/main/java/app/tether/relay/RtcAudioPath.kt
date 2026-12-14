@@ -34,11 +34,15 @@ import org.webrtc.SessionDescription
 /** Owns the phone-side PeerConnection that carries authenticated call audio beside the relay link. */
 internal class RtcAudioPath(
     context: Context,
-    private val connection: Connection,
+    connection: Connection,
     private val store: RelayPrefs,
     http: OkHttpClient,
     private val log: (String) -> Unit = LinkLog::add,
 ) {
+    @Volatile private var connection = connection
+    @Volatile private var parked = false
+    private val survivedCurrentDrop = AtomicBoolean(false)
+    private val rtcSurvivedRelayDrops = AtomicLong()
     private val webRtc = WebRtcSupport(context, http)
     private val router = RtcAudioRouter(RtcHealth())
     private val keepaliveCadence = RtcKeepaliveCadence()
@@ -80,6 +84,8 @@ internal class RtcAudioPath(
         rejectedAtStart = cipherForStats?.rejected ?: 0
         rtcRestarts.set(0)
         rtcReconnects.set(0)
+        rtcSurvivedRelayDrops.set(0)
+        survivedCurrentDrop.set(false)
         reconnectTracker.reset()
         router.reset(SystemClock.elapsedRealtime())
     }
@@ -96,11 +102,60 @@ internal class RtcAudioPath(
             rejected = rejected,
             restarts = rtcRestarts.get(),
             reconnects = rtcReconnects.get(),
+            survivedRelayDrops = rtcSurvivedRelayDrops.get(),
         )
+    }
+
+    /** Whether the current data channel remains open. */
+    fun hasOpenDataChannel(): Boolean {
+        val session = active ?: return false
+        val channel = session.dataChannel ?: return false
+        return !session.disposed && runCatching { channel.state() == DataChannel.State.OPEN }.getOrDefault(false)
+    }
+
+    /** Whether the current data channel is open and still receiving authenticated keepalives or audio. */
+    fun hasHealthyDataChannel(): Boolean =
+        hasOpenDataChannel() && router.isHealthy(SystemClock.elapsedRealtime())
+
+    internal fun attachedConnection(): Connection = connection
+    internal fun isTerminal(): Boolean = terminal
+
+    /** Retain the live peer connection during the bridge's relay-reconnect grace. */
+    fun park() {
+        if (terminal) return
+        parked = true
+        survivedCurrentDrop.set(false)
+    }
+
+    /** Point future signalling and audio delivery at a replacement link without changing the RTC session. */
+    fun reattach(newConnection: Connection): Boolean {
+        val oldConnection = connection
+        val newPeerKey = newConnection.peerKey
+        val samePeer = newPeerKey != null && oldConnection.peerKey?.contentEquals(newPeerKey) == true
+        if (terminal || rtcLinkBackDisposition(samePeer, hasHealthyDataChannel()) != RtcLinkBackDisposition.REATTACH) return false
+        connection = newConnection
+        newConnection.audioSidePath = sendHook
+        return true
+    }
+
+    /** Finish a link handover after AudioSession has moved its target. */
+    fun finishReattach(oldConnection: Connection): Boolean {
+        if (terminal) return false
+        if (oldConnection.audioSidePath === sendHook) oldConnection.audioSidePath = null
+        parked = false
+        return true
+    }
+
+    /** RTC-only downlink for the interval where the relay Connection is closed. */
+    fun sendWhileParked(frame: ByteArray): Boolean = parked && !terminal && trySendAudio(frame)
+
+    private fun noteAudioWhileParked() {
+        if (parked && survivedCurrentDrop.compareAndSet(false, true)) rtcSurvivedRelayDrops.incrementAndGet()
     }
 
     /** Stops the active attempt immediately; terminal close also releases its executor after cleanup. */
     fun close(reason: String, terminal: Boolean = false) {
+        if (this.terminal) return
         if (connection.audioSidePath === sendHook) connection.audioSidePath = null
         if (terminal) this.terminal = true
         executor.execute {
@@ -278,7 +333,8 @@ internal class RtcAudioPath(
                 session.dataChannel = channel
                 session.receiver = RtcAudioPacketReceiver(session.cipher, router, onRejectedPacket = { semanticRejects.incrementAndGet() }) {
                     rtcRx.incrementAndGet()
-                    connection.deliverSideAudio(it)
+                    noteAudioWhileParked()
+                    connection.deliverSideAudio(it, allowClosed = parked)
                 }
                 true
             }
@@ -364,7 +420,7 @@ internal class RtcAudioPath(
     private fun trySendAudio(frame: ByteArray): Boolean {
         val session = active ?: return false
         val now = SystemClock.elapsedRealtime()
-        return router.send(now) {
+        val sent = router.send(now) {
             synchronized(session.sendLock) {
                 guardedRtcSend(session.disposed) {
                     val channel = session.dataChannel
@@ -379,6 +435,8 @@ internal class RtcAudioPath(
                 }
             }
         }
+        if (sent) noteAudioWhileParked()
+        return sent
     }
 
     private fun addRemoteCandidate(body: JSONObject) {
@@ -432,6 +490,7 @@ internal class RtcAudioPath(
     private fun closeSession(session: Session, reason: String, failed: Boolean, notifyPeer: Boolean = failed) {
         if (!isActive(session)) return
         active = null
+        val failedWhileParked = parked && failed
         if (notifyPeer) connection.sendUrgent(Message(T.RTC, signal("bye", session.id)))
         if (failed) reconnectTracker.attemptFailed()
         router.channelClosed(SystemClock.elapsedRealtime())
@@ -450,6 +509,11 @@ internal class RtcAudioPath(
         session.receiver = null
         if (connection.audioSidePath === sendHook) connection.audioSidePath = null
         log("rtc: closed id=${session.id} reason=$reason")
+        if (failedWhileParked) {
+            terminal = true
+            parked = false
+            executor.shutdown()
+        }
     }
 
     private fun isActive(session: Session): Boolean = active === session
@@ -491,6 +555,16 @@ internal class RtcAudioPath(
         private const val ICE_RESTART_WAIT_MS = 2_000L
     }
 }
+
+internal enum class RtcLinkDropDisposition { PARK, CLOSE }
+
+internal fun rtcLinkDropDisposition(bridgedCall: Boolean, dataChannelOpen: Boolean): RtcLinkDropDisposition =
+    if (bridgedCall && dataChannelOpen) RtcLinkDropDisposition.PARK else RtcLinkDropDisposition.CLOSE
+
+internal enum class RtcLinkBackDisposition { REATTACH, REOFFER }
+
+internal fun rtcLinkBackDisposition(samePeerKey: Boolean, channelHealthy: Boolean): RtcLinkBackDisposition =
+    if (samePeerKey && channelHealthy) RtcLinkBackDisposition.REATTACH else RtcLinkBackDisposition.REOFFER
 
 internal enum class RtcOfferDisposition { NEW_ATTEMPT, ICE_RESTART }
 
@@ -547,6 +621,7 @@ internal data class RtcAudioPathStats(
     val rejected: Long,
     val restarts: Long,
     val reconnects: Long,
+    val survivedRelayDrops: Long,
 )
 
 /** Counts relay↔RTC path changes based on whether this frame's RTC copy was actually sent. */

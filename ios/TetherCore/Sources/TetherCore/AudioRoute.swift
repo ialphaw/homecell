@@ -111,8 +111,17 @@ import Foundation
     /// call's (it may still be another app's, or the system's default): the choice made while connecting stays until
     /// it is applied. Once the session is active, the real route is the choice, whoever made it (CallKit's own button,
     /// Control Center, a headset that took the call).
-    public static func speakerWanted(previous: Bool, sessionActive: Bool, outputs: [String]) -> Bool {
-        sessionActive ? speakerOn(outputs: outputs) : previous
+    /// A category change is not a choice: setting the session's category (again) drops the speaker override, so the
+    /// choice made before it stays and is re-applied (`categoryReset`).
+    public static func speakerWanted(previous: Bool, sessionActive: Bool, outputs: [String], categoryReset: Bool = false) -> Bool {
+        if categoryReset && previous && current(outputs: outputs).isBuiltIn { return true }
+        return sessionActive ? speakerOn(outputs: outputs) : previous
+    }
+
+    /// After a category change dropped the speaker override: put the loudspeaker back (the call is still on the
+    /// built-in ports and it is not playing there already).
+    public static func restoreSpeakerAfterCategoryReset(wanted: Bool, outputs: [String]) -> Bool {
+        wanted && current(outputs: outputs).isBuiltIn && !speakerOn(outputs: outputs)
     }
 
     /// The speaker choice to re-apply when the session is (re)activated: only when the call is still on the

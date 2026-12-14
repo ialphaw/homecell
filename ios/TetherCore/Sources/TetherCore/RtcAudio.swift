@@ -274,6 +274,38 @@ public struct RelayCallStallPolicy: Sendable {
         lastReconnectAt = nil
     }
 }
+
+/// Relay reconnects preserve a live call-audio data channel; only start a new RTC session if that channel is no longer healthy.
+public enum RtcRelayContinuityPolicy {
+    public enum LinkDropAction: Equatable, Sendable {
+        case keepRtc
+        case stopRtc
+    }
+
+    public enum LinkBackAction: Equatable, Sendable {
+        case reattach
+        case reoffer
+    }
+
+    public static let audioSilenceTimeoutMilliseconds: Int64 = 3_000
+
+    public static func linkDropAction(callActive: Bool, overRelay: Bool) -> LinkDropAction {
+        callActive && overRelay ? .keepRtc : .stopRtc
+    }
+
+    public static func linkBackAction(dataChannelOpen: Bool, rtcHealthy: Bool) -> LinkBackAction {
+        dataChannelOpen && rtcHealthy ? .reattach : .reoffer
+    }
+
+    public static func shouldEndCallAfterGrace(linkConnected: Bool, nowMilliseconds: Int64,
+                                               lastRtcAudioAt: Int64?) -> Bool {
+        guard !linkConnected else { return false }
+        guard let lastRtcAudioAt else { return true }
+        guard nowMilliseconds >= lastRtcAudioAt else { return false }
+        return nowMilliseconds - lastRtcAudioAt >= audioSilenceTimeoutMilliseconds
+    }
+}
+
 /// Tracks accepted 16-bit frame sequence numbers so dual-path copies are not mistaken for late audio.
 public struct AudioFrameSequenceWindow: Sendable {
     public enum Observation: Equatable, Sendable {

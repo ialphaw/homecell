@@ -75,6 +75,17 @@ final class AudioRouteTests: XCTestCase {
         XCTAssertFalse(AudioRoutes.speakerWanted(previous: true, sessionActive: true, outputs: ["BluetoothHFP"]))
     }
 
+    /// Setting the category again (an audio restart mid-call) drops the speaker override: that is not the user's
+    /// choice, so the speaker stays wanted and comes back; a headset that took the call still wins.
+    func testCategoryResetKeepsAndRestoresTheSpeaker() {
+        XCTAssertTrue(AudioRoutes.speakerWanted(previous: true, sessionActive: true, outputs: ["Receiver"], categoryReset: true))
+        XCTAssertTrue(AudioRoutes.restoreSpeakerAfterCategoryReset(wanted: true, outputs: ["Receiver"]))
+        XCTAssertFalse(AudioRoutes.speakerWanted(previous: true, sessionActive: true, outputs: ["BluetoothHFP"], categoryReset: true))
+        XCTAssertFalse(AudioRoutes.restoreSpeakerAfterCategoryReset(wanted: true, outputs: ["BluetoothHFP"]))
+        XCTAssertFalse(AudioRoutes.restoreSpeakerAfterCategoryReset(wanted: true, outputs: ["Speaker"]), "already there")
+        XCTAssertFalse(AudioRoutes.speakerWanted(previous: false, sessionActive: true, outputs: ["Receiver"], categoryReset: true))
+    }
+
     /// The uplink waits for a connected call: nothing while dialing, ringing or on hold only.
     func testUplinkOnlyWhileACallIsConnected() {
         XCTAssertFalse(CallUplink.open(callStates: []))

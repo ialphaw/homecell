@@ -82,6 +82,13 @@ class TetherUITestCase: XCTestCase {
     }
 
     // MARK: places
+    func captureScreenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
 
     /// One of the five tabs, by its English name.
     func openTab(_ name: String, file: StaticString = #filePath, line: UInt = #line) {

@@ -149,3 +149,63 @@ public enum WakeCheck {
     /// The session did not answer: nothing arrived since the wake.
     public static func stale(lastReceived: Date, wokenAt: Date) -> Bool { lastReceived < wokenAt }
 }
+
+/// A compact, transport-independent reading of the iPhone-to-Android link.
+public struct LinkQuality: Equatable, Sendable {
+    public enum Transport: Equatable, Sendable { case bluetooth, relay }
+    public enum Path: Equatable, Sendable { case webrtc, relay }
+    public enum Label: String, Equatable, Sendable {
+        case excellent = "Excellent"
+        case good = "Good"
+        case fair = "Fair"
+        case poor = "Poor"
+        case noConnection = "No connection"
+    }
+
+    public let transport: Transport?
+    public let path: Path
+    public let bars: Int
+    public let label: Label
+
+    private init(transport: Transport?, path: Path, bars: Int, label: Label) {
+        self.transport = transport
+        self.path = path
+        self.bars = bars
+        self.label = label
+    }
+
+    public static func evaluate(
+        transport: Transport?,
+        path: Path,
+        lastRoundTripMs: Double?,
+        recentLossFraction: Double,
+        recentWorstGapMs: Double?
+    ) -> LinkQuality {
+        guard let transport else {
+            return LinkQuality(transport: nil, path: path, bars: 0, label: .noConnection)
+        }
+
+        let bars: Int
+        if transport == .bluetooth && recentLossFraction == 0 {
+            bars = 4
+        } else if let lastRoundTripMs, lastRoundTripMs < 150, recentLossFraction < 0.02 {
+            bars = 4
+        } else if let lastRoundTripMs, lastRoundTripMs < 300, recentLossFraction < 0.05 {
+            bars = 3
+        } else if let lastRoundTripMs, lastRoundTripMs < 600, recentLossFraction < 0.10 {
+            bars = 2
+        } else {
+            bars = 1
+        }
+
+        let cappedBars = recentWorstGapMs.map { $0 > 1_500 ? min(bars, 2) : bars } ?? bars
+        let label: Label
+        switch cappedBars {
+        case 4: label = .excellent
+        case 3: label = .good
+        case 2: label = .fair
+        default: label = .poor
+        }
+        return LinkQuality(transport: transport, path: path, bars: cappedBars, label: label)
+    }
+}

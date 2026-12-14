@@ -182,7 +182,14 @@ final class CallController: NSObject {
         let kind = AudioRoutes.current(outputs: outs.map(\.type))
         // Before CallKit activates the session the route is not the call's yet: a speaker choice made while connecting
         // is kept (and shown) until didActivate applies it; resetting it here lost it (#15).
-        speakerWanted = AudioRoutes.speakerWanted(previous: speakerWanted, sessionActive: audioSessionActive, outputs: outs.map(\.type))
+        let categoryReset = reason == .categoryChange && audioSessionActive
+        speakerWanted = AudioRoutes.speakerWanted(previous: speakerWanted, sessionActive: audioSessionActive,
+                                                  outputs: outs.map(\.type), categoryReset: categoryReset)
+        if categoryReset && AudioRoutes.restoreSpeakerAfterCategoryReset(wanted: speakerWanted, outputs: outs.map(\.type)) {
+            LinkJournal.shared.add("audio route: category reset dropped the speaker; putting it back")
+            selectRoute(RouteOption.speakerID)
+            return
+        }
         let onSpeaker = audioSessionActive ? AudioRoutes.speakerOn(outputs: outs.map(\.type)) : speakerWanted
         var screen = model.callScreen
         screen?.speaker = onSpeaker

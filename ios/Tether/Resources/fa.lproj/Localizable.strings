@@ -495,3 +495,10 @@
 "Internet pairing enables Bark call notifications." = "جفت‌سازی از طریق اینترنت، اعلان‌های تماس Bark را فعال می‌کند.";
 "Pair over an Internet link to receive call notifications when this iPhone is away from the Android phone." = "برای دریافت اعلان تماس وقتی آیفون از گوشی اندروید دور است، از طریق اینترنت جفت‌سازی کنید.";
 "Connect the Android phone to check call audio." = "برای بررسی صدای تماس، گوشی اندروید را وصل کنید.";
+"Reconnecting…" = "در حال اتصال مجدد…";
+"Excellent" = "عالی";
+"Good" = "خوب";
+"Fair" = "متوسط";
+"Poor" = "ضعیف";
+"No connection" = "بدون اتصال";
+"Connection: %@" = "اتصال: %@";

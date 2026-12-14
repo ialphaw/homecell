@@ -185,7 +185,7 @@ final class CallAudio: @unchecked Sendable {
     private(set) var stats = Stats()
     struct Stats { var ioBufferMs = 0.0; var inputLatencyMs = 0.0; var outputLatencyMs = 0.0; var playoutMs = 0.0
         var path = "relay"; var rtcFramesTx = 0; var rtcFramesRx = 0; var relayFramesTx = 0; var relayFramesRx = 0; var rtcSwitches = 0
-        var rtcRestarts = 0; var rtcReconnects = 0; var relayDroppedBacklog = 0; var rxDroppedLate = 0
+        var rtcRestarts = 0; var rtcReconnects = 0; var rtcSurvivedRelayDrops = 0; var relayDroppedBacklog = 0; var rxDroppedLate = 0
         var underruns = 0; var trimmedMs = 0.0; var lost = 0
         /// Mean playout delay the listener had (the buffer's level), and quiet audio added to reach the target.
         var delayMs = 0.0; var addedMs = 0.0
@@ -598,6 +598,7 @@ final class CallAudio: @unchecked Sendable {
         stats.rtcSwitches = pathStats.rtcSwitches
         stats.rtcRestarts = pathStats.rtcRestarts
         stats.rtcReconnects = pathStats.rtcReconnects
+        stats.rtcSurvivedRelayDrops = pathStats.rtcSurvivedRelayDrops
         stats.relayDroppedBacklog = pathStats.relayDroppedBacklog
         NSLog("[audio] stopped: playout delay %.0f ms (target %.0f), underruns %d, concealed %.0f ms, trimmed %.0f ms, added %.0f ms, lost %d, frames %d, jitter %.1f ms, worst gap %.0f ms, drift %.0f ppm",
               stats.delayMs, stats.playoutMs, stats.underruns, Double(playout.concealedSamples) / playRate * 1000, stats.trimmedMs, stats.addedMs,
@@ -609,13 +610,13 @@ final class CallAudio: @unchecked Sendable {
         let spreadMs = Double(playout.jitterFloor) / playRate * 1000
         if playout.concealedFrames > 0 { NSLog("[audio] %d lost frames filled by Opus concealment", playout.concealedFrames) }
         if !micHeard, Double(micSamples) >= 2 * (captureMono?.sampleRate ?? 48000) { LinkJournal.shared.add("call audio: the microphone captured only silence in this call") }
-        LinkJournal.shared.add(String(format: "call audio: link round trip %@, playout delay %.0f ms (target %.0f, arrival spread asks %.0f), concealed %.0f ms, underruns %d, drained %.0f ms (speech %.0f ms), added %.0f ms, lost %d of %d frames, speech %d frames, arrival jitter %.1f ms, worst gap %.0f ms, drift %.0f ppm, io %.1f ms, out latency %.1f ms, path=%@, rtc_frames_tx=%d, rtc_frames_rx=%d, relay_frames_tx=%d, relay_frames_rx=%d, rtc_switches=%d, rtc_restarts=%d, rtc_reconnects=%d, relay_dropped_backlog=%d, rx_dropped_late=%d",
+        LinkJournal.shared.add(String(format: "call audio: link round trip %@, playout delay %.0f ms (target %.0f, arrival spread asks %.0f), concealed %.0f ms, underruns %d, drained %.0f ms (speech %.0f ms), added %.0f ms, lost %d of %d frames, speech %d frames, arrival jitter %.1f ms, worst gap %.0f ms, drift %.0f ppm, io %.1f ms, out latency %.1f ms, path=%@, rtc_frames_tx=%d, rtc_frames_rx=%d, relay_frames_tx=%d, relay_frames_rx=%d, rtc_switches=%d, rtc_restarts=%d, rtc_reconnects=%d, rtc_survived_relay_drops=%d, relay_dropped_backlog=%d, rx_dropped_late=%d",
                                       rtt, snapshot.delayMs, snapshot.playoutMs, spreadMs, concealedMs, snapshot.underruns, snapshot.trimmedMs,
                                       Double(playout.speechTrimmed) / playRate * 1000, snapshot.addedMs, snapshot.lost,
                                       snapshot.frames, snapshot.speechFrames, snapshot.jitterMs, snapshot.worstGapMs, playout.driftPpm,
                                       snapshot.ioBufferMs, snapshot.outputLatencyMs, snapshot.path, snapshot.rtcFramesTx, snapshot.rtcFramesRx,
                                       snapshot.relayFramesTx, snapshot.relayFramesRx, snapshot.rtcSwitches,
-                                      snapshot.rtcRestarts, snapshot.rtcReconnects, snapshot.relayDroppedBacklog,
+                                      snapshot.rtcRestarts, snapshot.rtcReconnects, snapshot.rtcSurvivedRelayDrops, snapshot.relayDroppedBacklog,
                                       snapshot.rxDroppedLate))
         DispatchQueue.main.async { MainActor.assumeIsolatedCompat { AppModel.shared.lastAudioStats = snapshot } }
     }
