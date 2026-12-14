@@ -66,7 +66,7 @@ internal class RtcAudioPath(
                 "offer" -> startOffer(message.b)
                 "cand" -> addRemoteCandidate(message.b)
                 "bye" -> active?.takeIf { it.id == message.b.optString("id") }?.let {
-                    closeSession(it, "bye", failed = true)
+                    closeSession(it, "bye", failed = true, notifyPeer = false)
                 }
             }
         }
@@ -123,7 +123,7 @@ internal class RtcAudioPath(
             RtcOfferDisposition.NEW_ATTEMPT -> Unit
         }
 
-        current?.let { closeSession(it, "replaced", failed = true) }
+        current?.let { closeSession(it, "replaced", failed = true, notifyPeer = false) }
         if (reconnectTracker.startedAfterFailure()) rtcReconnects.incrementAndGet()
         val cipher = connection.rtcAudioCipher() ?: return
         cipherForStats = cipher
@@ -425,9 +425,14 @@ internal class RtcAudioPath(
         }, STATS_POLL_MS, TimeUnit.MILLISECONDS)
     }
 
-    private fun closeSession(session: Session, reason: String, failed: Boolean) {
+    /**
+     * Tears [session] down. A failure this phone detected itself is reported to the iPhone with a bye, so it
+     * starts its next attempt at once instead of waiting until its own watchdog notices the dead channel.
+     */
+    private fun closeSession(session: Session, reason: String, failed: Boolean, notifyPeer: Boolean = failed) {
         if (!isActive(session)) return
         active = null
+        if (notifyPeer) connection.sendUrgent(Message(T.RTC, signal("bye", session.id)))
         if (failed) reconnectTracker.attemptFailed()
         router.channelClosed(SystemClock.elapsedRealtime())
         session.keepalive?.cancel(false)
