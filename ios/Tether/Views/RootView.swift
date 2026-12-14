@@ -171,8 +171,7 @@ private struct LinkStatusBadge: View {
         } label: {
             HStack(spacing: 8) {
                 if model.uiLinkIsConnected {
-                    Circle().fill(.green).frame(width: 7, height: 7)
-                    ConnectionQualityGlyph(quality: model.uiLinkQuality)
+                    ConnectionQualityDot(quality: model.uiLinkQuality)
                         .accessibilityIdentifier("link.quality")
                     if let s = model.status {
                         ForEach(s.sims) { sim in SimStatus(sim: sim, showName: false) }
@@ -328,9 +327,6 @@ private struct CallBottomAccessory: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("call.return")
 
-            ConnectionQualityGlyph(quality: model.uiLinkQuality)
-                .accessibilityIdentifier("call.quality")
-
             if call.state == "ringing" && call.incoming {
                 glyphButton("phone.down.fill", fill: .red, label: "Decline", id: "call.accessory.decline") {
                     model.calls.end(call.uuid)
@@ -458,14 +454,24 @@ struct SignalBars: View {
     }
 }
 
-struct ConnectionQualityGlyph: View {
+/// The status pill's dot: its colour is the link's quality (green good, yellow fair, orange poor), so no second
+/// signal glyph sits next to the SIM's own bars.
+struct ConnectionQualityDot: View {
     let quality: LinkQuality
 
     var body: some View {
-        Image(systemName: "cellularbars", variableValue: Double(quality.bars) / 4)
-            .font(.system(size: 16, weight: .medium))
-            .foregroundStyle(quality.label == .poor ? Color.orange : Color.primary)
+        Circle().fill(color).frame(width: 7, height: 7)
+            .accessibilityElement()
             .accessibilityLabel(Text("Connection: \(localizedLabel)"))
+    }
+
+    private var color: Color {
+        switch quality.label {
+        case .excellent, .good: .green
+        case .fair: .yellow
+        case .poor: .orange
+        case .noConnection: .red
+        }
     }
 
     private var localizedLabel: String {

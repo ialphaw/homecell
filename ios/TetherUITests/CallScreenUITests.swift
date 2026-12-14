@@ -107,13 +107,22 @@ final class CallScreenUITests: TetherUITestCase {
         launch(["-TetherDemoCall", "-TetherDemoReconnecting"])
         let status = wait(element("incall.status"), "the call screen did not show its status")
         XCTAssertEqual(status.label, "Reconnecting…")
-        XCTAssertTrue(element("incall.quality").exists, "the call screen has no connection-quality glyph")
+        XCTAssertFalse(element("incall.weak").exists, "a lost link says Reconnecting…, not Weak connection")
         captureScreenshot("call-screen-reconnecting")
 
         tap(element("incall.hide"))
         let callBar = wait(element("call.return"), "the call bar did not return")
         XCTAssertTrue(callBar.label.contains("Reconnecting…"), "the call bar did not replace its subtitle: \(callBar.label)")
-        XCTAssertTrue(element("call.quality").exists, "the call bar has no connection-quality glyph")
         captureScreenshot("call-bar-reconnecting")
+    }
+
+    func testWeakConnectionNoteOnlyWhenWeak() {
+        launch(["-TetherDemoCall", "-TetherDemoWeakLink"])
+        wait(element("incall.weak"), "a weak link shows no Weak connection note")
+        captureScreenshot("call-screen-weak")
+        app.terminate()
+        launch(["-TetherDemoCall"])
+        wait(element("incall.status"), "the call screen did not show its status")
+        XCTAssertFalse(element("incall.weak").exists, "a good link shows a Weak connection note")
     }
 }

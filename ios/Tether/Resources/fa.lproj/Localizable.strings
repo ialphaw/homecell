@@ -496,6 +496,7 @@
 "Pair over an Internet link to receive call notifications when this iPhone is away from the Android phone." = "برای دریافت اعلان تماس وقتی آیفون از گوشی اندروید دور است، از طریق اینترنت جفت‌سازی کنید.";
 "Connect the Android phone to check call audio." = "برای بررسی صدای تماس، گوشی اندروید را وصل کنید.";
 "Reconnecting…" = "در حال اتصال مجدد…";
+"Weak connection" = "اتصال ضعیف";
 "Excellent" = "عالی";
 "Good" = "خوب";
 "Fair" = "متوسط";

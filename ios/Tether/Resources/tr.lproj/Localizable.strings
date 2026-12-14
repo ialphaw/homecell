@@ -436,6 +436,7 @@
 "Pair over an Internet link to receive call notifications when this iPhone is away from the Android phone." = "iPhone Android telefondan uzaktayken arama bildirimi almak için İnternet üzerinden eşleştirin.";
 "Connect the Android phone to check call audio." = "Arama sesini kontrol etmek için Android telefonu bağlayın.";
 "Reconnecting…" = "Yeniden bağlanılıyor…";
+"Weak connection" = "Zayıf bağlantı";
 "Excellent" = "Mükemmel";
 "Good" = "İyi";
 "Fair" = "Orta";

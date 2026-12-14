@@ -167,6 +167,9 @@ public struct LinkQuality: Equatable, Sendable {
     public let bars: Int
     public let label: Label
 
+    /// Worth telling the user during a call (fair or poor); a lost link is "Reconnecting…" instead.
+    public var isWeak: Bool { label == .fair || label == .poor }
+
     private init(transport: Transport?, path: Path, bars: Int, label: Label) {
         self.transport = transport
         self.path = path

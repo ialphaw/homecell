@@ -1561,6 +1561,12 @@ extension AppModel {
     var uiRecentWorstGapMs: Double? { lastAudioStats?.worstGapMs }
 
     var uiLinkQuality: LinkQuality {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-TetherDemoWeakLink") {
+            return LinkQuality.evaluate(transport: .relay, path: .relay, lastRoundTripMs: 900,
+                                        recentLossFraction: 0.12, recentWorstGapMs: nil)
+        }
+        #endif
         let transport: LinkQuality.Transport?
         if uiLinkIsConnected, case .connected(let name) = linkState {
             transport = name == "relay" ? .relay : .bluetooth

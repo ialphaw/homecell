@@ -98,16 +98,12 @@ struct InCallView: View {
             .accessibilityLabel(Text("Hide call screen"))
             .accessibilityIdentifier("incall.hide")
             Spacer()
-            HStack(spacing: 8) {
-                if let sim = model.simName(call.sub) {
-                    Label(sim, systemImage: "simcard")
-                        .font(.footnote.weight(.semibold))
-                }
-                ConnectionQualityGlyph(quality: model.uiLinkQuality)
-                    .accessibilityIdentifier("incall.quality")
+            if let sim = model.simName(call.sub) {
+                Label(sim, systemImage: "simcard")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .callGlass(in: Capsule())
             }
-            .padding(.horizontal, 12).frame(height: 32)
-            .callGlass(in: Capsule())
         }
     }
 
@@ -131,6 +127,13 @@ struct InCallView: View {
                               weight: call.state == "ended" ? .semibold : .regular))
                 .opacity(call.state == "ended" ? 1 : 0.75)
                 .accessibilityIdentifier("incall.status")
+            if call.state == "active", !model.uiIsReconnecting, model.uiLinkQuality.isWeak {
+                // Like FaceTime's "Poor Connection": said only when it matters.
+                Label("Weak connection", systemImage: "wifi.exclamationmark")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(model.uiLinkQuality.label == .poor ? Color.orange : Color.yellow)
+                    .accessibilityIdentifier("incall.weak")
+            }
             if call.state != "ended", let audioPathText {
                 audioPathText.font(.footnote).opacity(0.75)
                     .accessibilityIdentifier("incall.audioPath")
