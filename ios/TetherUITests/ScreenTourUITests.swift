@@ -70,6 +70,7 @@ final class ScreenTourUITests: TetherUITestCase {
     }
 
     func test04Calls() {
+        launch(["-TetherDemoCall", "-TetherDemoRinging"]); soft(element("incall.accept"), 15); sleep(1); shot("call-ringing")
         launch(["-TetherDemoCall"]); soft(element("incall.end"), 15); sleep(1); shot("call-active")
         softTap(element("incall.keypad")); sleep(1); shot("call-keypad")
         launch(["-TetherDemoCall", "-TetherDemoDialing"]); soft(element("incall.end"), 15); sleep(1); shot("call-dialing")

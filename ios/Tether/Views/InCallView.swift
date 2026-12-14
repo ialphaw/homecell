@@ -12,11 +12,18 @@ struct InCallView: View {
     @State private var keypad = false
     #endif
     @State private var typed = ""
+    /// The last call shown: when the call ends the screen closes with an animation, and without this it would be drawn
+    /// empty (a black flash) for those frames.
+    @State private var lastCall: CallScreen?
 
-    var body: some View { bodyContent }
+    var body: some View {
+        bodyContent
+            .onAppear { if let c = model.callScreen { lastCall = c } }
+            .onChangeCompat(of: model.callScreen) { c in if let c { lastCall = c } }
+    }
 
     @ViewBuilder private var bodyContent: some View {
-        if let call = model.callScreen {
+        if let call = model.callScreen ?? lastCall {
             ZStack {
                 background(call)
                 VStack(spacing: 0) {
@@ -31,7 +38,7 @@ struct InCallView: View {
                         KeypadPad(typed: $typed) { d in model.calls.dtmf(call.uuid, d) }
                             .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     } else if call.state == "ringing" {
-                        incomingControls(call)
+                        EmptyView()   // Decline / Accept sit at the bottom, where End is during the call
                     } else {
                         controls(call)
                     }
@@ -103,7 +110,7 @@ struct InCallView: View {
     private func header(_ call: CallScreen) -> some View {
         VStack(spacing: 8) {
             if !keypad || call.state == "ended" {
-                Avatar(name: displayName(call), photo: model.photo(for: call.number), size: 112)
+                Avatar(name: displayName(call), photo: model.photo(for: call.number), size: 112, style: .monogram)
                     .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
                     .padding(.top, 4).padding(.bottom, 6)
             }
@@ -225,7 +232,9 @@ struct InCallView: View {
     }
 
     @ViewBuilder private func bottomRow(_ call: CallScreen) -> some View {
-        if call.state == "ringing" || (call.state == "ended" && call.endTone == nil) {
+        if call.state == "ringing" {
+            incomingControls(call)
+        } else if call.state == "ended" && call.endTone == nil {
             EmptyView()
         } else {
             ZStack {

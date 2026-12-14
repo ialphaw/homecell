@@ -5,6 +5,8 @@ import TetherCore
 struct RootView: View {
     @Environment(\.appModel) private var model
     @Environment(\.router) private var router
+    /// The call screen zooms out of the call bar above the tabs (like Music's mini player), not up as a sheet.
+    @Namespace private var callTransition
 
     private enum PendingAlert: Identifiable {
         case dial(Router.DialRequest)
@@ -49,7 +51,7 @@ struct RootView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .modifier(TabViewBottomAccessoryModifier(isEnabled: hasBottomAccessory))
+        .modifier(TabViewBottomAccessoryModifier(isEnabled: hasBottomAccessory, transition: callTransition))
         .overlay(alignment: .bottom) {
             if model.lastError != nil || model.notice != nil {
                 ToastStack()
@@ -98,9 +100,14 @@ struct RootView: View {
         .animation(.default, value: model.lastError)
         .animation(.default, value: model.notice)
         .fullScreenCover(isPresented: Binding(get: { showCall },
-                                              set: { model.showCallScreen = $0 })) {
+                                              set: {
+            model.showCallScreen = $0
+            // Closed by the system (the zoom's drag-down): like the hide button, so call updates don't reopen it.
+            if !$0 { model.callScreenDismissed = true }
+        })) {
             // Presented content does not always inherit environment objects: pass them explicitly.
             InCallView().environment(\.appModel, AppModel.shared).environment(\.router, Router.shared)
+                .navigationTransition(.zoom(sourceID: CallBottomAccessory.transitionID, in: callTransition))
         }
         .sheet(isPresented: Binding(get: { showUssd }, set: { if !$0 { model.closeUssd() } })) {
             UssdSheet().environment(\.appModel, AppModel.shared)
@@ -115,16 +122,17 @@ struct RootView: View {
 
 private struct TabViewBottomAccessoryModifier: ViewModifier {
     let isEnabled: Bool
+    let transition: Namespace.ID
 
     func body(content: Content) -> some View {
         if #available(iOS 26.1, *) {
             content.tabViewBottomAccessory(isEnabled: isEnabled) {
-                CallBottomAccessory()
+                CallBottomAccessory(transition: transition)
             }
         } else {
             content.overlay(alignment: .bottom) {
                 if isEnabled {
-                    CallBottomAccessory()
+                    CallBottomAccessory(transition: transition)
                         .padding(.vertical, 8)
                         .glassEffect(.regular, in: .capsule)
                         .padding(.horizontal, 12)
@@ -272,8 +280,11 @@ private struct ToastStack: View {
 /// buttons on the accessory's glass (no glass on glass), and a compact form when the tab bar minimizes beside it.
 /// A second call (or a call on another device) is summarized as "+N" instead of stacking rows the accessory can't fit.
 private struct CallBottomAccessory: View {
+    static let transitionID = "call.bar"
+
     @Environment(\.appModel) private var model
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    let transition: Namespace.ID
 
     private var compact: Bool { placement == .inline }
 
@@ -340,6 +351,7 @@ private struct CallBottomAccessory: View {
         }
         .padding(.horizontal, compact ? 10 : 14)
         .animation(.smooth, value: compact)
+        .matchedTransitionSource(id: Self.transitionID, in: transition)
     }
 
     private func remoteRow(_ call: CallInfo, extra: Int) -> some View {
@@ -458,9 +470,13 @@ private enum AvatarImageCache {
 }
 
 struct Avatar: View {
+    /// `.accent`: the app's lists. `.monogram`: on the dark call screen, a neutral grey disc like a contact monogram.
+    enum Style { case accent, monogram }
+
     let name: String
     var photo: String? = nil
     var size: CGFloat = 40
+    var style: Style = .accent
 
     var body: some View {
         Group {
@@ -468,12 +484,18 @@ struct Avatar: View {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
                 ZStack {
-                    LinearGradient(colors: [Color("AccentColor").opacity(0.84), Color("AccentColor")],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    switch style {
+                    case .accent:
+                        LinearGradient(colors: [Color("AccentColor").opacity(0.84), Color("AccentColor")],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    case .monogram:
+                        LinearGradient(colors: [Color(white: 0.62), Color(white: 0.42)], startPoint: .top, endPoint: .bottom)
+                    }
+                    let glyph = style == .monogram ? Color.white : Color(.systemBackground)
                     if let text = AvatarImage.initials(name) {
-                        Text(text).font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Color(.systemBackground))
+                        Text(text).font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(glyph)
                     } else {
-                        Image(systemName: "person.fill").font(.system(size: size * 0.5)).foregroundStyle(Color(.systemBackground))
+                        Image(systemName: "person.fill").font(.system(size: size * 0.5)).foregroundStyle(glyph)
                     }
                 }
             }
