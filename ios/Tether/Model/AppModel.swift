@@ -1552,13 +1552,14 @@ extension AppModel {
     var uiLastRoundTripMs: Double? { link.lastRoundTripMs.map(Double.init) }
 
     var uiRecentLossFraction: Double {
-        let stats = lastAudioStats
+        // A call's loss and gaps describe that call only: once it ended they would colour the dot for hours.
+        let stats = activeCalls.isEmpty ? nil : lastAudioStats
         let lost = Double(stats?.lost ?? 0)
         let received = Double(stats?.frames ?? 0)
         return lost + received > 0 ? lost / (lost + received) : 0
     }
 
-    var uiRecentWorstGapMs: Double? { lastAudioStats?.worstGapMs }
+    var uiRecentWorstGapMs: Double? { activeCalls.isEmpty ? nil : lastAudioStats?.worstGapMs }
 
     var uiLinkQuality: LinkQuality {
         #if DEBUG

@@ -197,6 +197,15 @@ final class LinkQualityTests: XCTestCase {
         }
     }
 
+    /// A relay link whose first keep-alive has not come back yet is not "poor": loss alone decides.
+    func testRelayWithoutRoundTripSampleIsNotPoor() {
+        let q = LinkQuality.evaluate(transport: .relay, path: .relay, lastRoundTripMs: nil,
+                                     recentLossFraction: 0, recentWorstGapMs: nil)
+        XCTAssertEqual(q.label, .good)
+        XCTAssertEqual(LinkQuality.evaluate(transport: .relay, path: .relay, lastRoundTripMs: nil,
+                                            recentLossFraction: 0.2, recentWorstGapMs: nil).label, .poor)
+    }
+
     func testRecentLongGapCapsQualityAtTwoBars() {
         XCTAssertEqual(quality(rtt: 100, loss: 0, gap: 1_500).bars, 4)
         let result = quality(rtt: 100, loss: 0, gap: 1_501)

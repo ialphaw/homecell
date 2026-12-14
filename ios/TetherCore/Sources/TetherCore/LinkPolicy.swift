@@ -197,6 +197,9 @@ public struct LinkQuality: Equatable, Sendable {
             bars = 3
         } else if let lastRoundTripMs, lastRoundTripMs < 600, recentLossFraction < 0.10 {
             bars = 2
+        } else if lastRoundTripMs == nil {
+            // Not measured yet (the first keep-alive is up to 25 s away): judged by loss alone, not "poor".
+            bars = recentLossFraction < 0.05 ? 3 : recentLossFraction < 0.10 ? 2 : 1
         } else {
             bars = 1
         }
