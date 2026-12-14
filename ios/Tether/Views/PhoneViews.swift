@@ -344,7 +344,9 @@ struct KeypadView: View {
             && !number.contains("*") && !number.contains("#") && !PhoneNumber.digits(number).isEmpty
         NavigationStack {
             VStack(spacing: 18) {
-            Spacer()
+            // As in the Phone app: the typed number sits near the top, the keys sit at the bottom, and the free
+            // space goes between them (it used to float halfway down, between the status pill and the keys).
+            Spacer().frame(minHeight: 8, maxHeight: 40)
             Text(number.isEmpty ? " " : model.formatted(number))
                 .font(.largeTitle.monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.5)
@@ -371,6 +373,7 @@ struct KeypadView: View {
                     Label("Paste", systemImage: "doc.on.clipboard").font(.caption)
                 }
             }
+            Spacer(minLength: 8)
             SimPicker(sub: $sub)
             VStack(spacing: 14) {
                 ForEach(keys.indices, id: \.self) { r in
@@ -410,7 +413,7 @@ struct KeypadView: View {
                 .opacity(number.isEmpty ? 0 : 1)
             }
             .environment(\.layoutDirection, .leftToRight)
-            Spacer()
+            .padding(.bottom, 12)
         }
         .onAppear {
             if sub == nil { sub = model.keypadSim }
