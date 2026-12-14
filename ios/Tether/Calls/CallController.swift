@@ -191,6 +191,13 @@ final class CallController: NSObject {
             return
         }
         let onSpeaker = audioSessionActive ? AudioRoutes.speakerOn(outputs: outs.map(\.type)) : speakerWanted
+        // The speaker moved by someone else (the Dynamic Island's own button, Control Center): iOS's controls read the
+        // session's .defaultToSpeaker option, so it follows the real route or they stay grey.
+        if audioSessionActive, reason == .override,
+           s.categoryOptions.contains(.defaultToSpeaker) != onSpeaker,
+           AudioRoutes.current(outputs: outs.map(\.type)).isBuiltIn {
+            routeQueue.async { CallAudio.configureSession(speaker: onSpeaker) }
+        }
         var screen = model.callScreen
         screen?.speaker = onSpeaker
         screen?.route = kind
