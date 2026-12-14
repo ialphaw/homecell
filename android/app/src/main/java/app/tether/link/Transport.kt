@@ -25,6 +25,12 @@ interface Transport {
     val packets: Boolean get() = false
     fun start(onBytes: (ByteArray, Int) -> Unit, onClosed: () -> Unit)
     fun write(bytes: ByteArray)
+    /** Returns false only when an audio payload was intentionally dropped before entering the transport queue. */
+    fun write(bytes: ByteArray, audio: Boolean): Boolean {
+        write(bytes)
+        return true
+    }
+    val audioDroppedForBacklog: Long get() = 0L
     fun close()
 }
 

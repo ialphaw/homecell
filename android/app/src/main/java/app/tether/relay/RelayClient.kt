@@ -1,5 +1,6 @@
 package app.tether.relay
 
+import android.os.SystemClock
 import app.tether.link.LinkLog
 import app.tether.link.Transport
 import java.util.LinkedHashMap
@@ -37,6 +38,7 @@ class RelayClient(
     private var reconnectAttempt = 0
     private var socket: WebSocket? = null
     private var transport: RelayTransport? = null
+    private var sendBacklog = RelayAudioBacklog()
 
     /** Starts one authenticated socket when a room is configured. */
     fun start() {
@@ -90,7 +92,7 @@ class RelayClient(
         val text = frame.toString()
         return synchronized(lock) {
             if (!isCurrent(active.first, active.second) || !connected) return@synchronized false
-            active.first.send(text)
+            sendTextLocked(active.first, active.second, text)
         }
     }
 
@@ -156,7 +158,7 @@ class RelayClient(
         return synchronized(lock) {
             if (!isCurrent(active.first, active.second) || !connected) return@synchronized false
             pendingPushes[id] = onResult
-            val sent = active.first.send(frame)
+            val sent = sendTextLocked(active.first, active.second, frame)
             if (!sent) pendingPushes.remove(id)
             sent
         }
@@ -189,6 +191,7 @@ class RelayClient(
                 return
             }
             connecting = true
+            sendBacklog = RelayAudioBacklog()
             try {
                 logRelay("relay: connecting", config)
                 socket = http.newWebSocket(request, object : WebSocketListener() {
@@ -309,18 +312,47 @@ class RelayClient(
     }
 
     private fun newTransport(webSocket: WebSocket, run: Long, room: String): RelayTransport {
+        val backlog = synchronized(lock) { sendBacklog }
         lateinit var replacement: RelayTransport
         replacement = RelayTransport(
             room = room,
-            sendBytes = { bytes -> sendBinary(webSocket, run, bytes) },
+            sendBytes = { bytes, audio -> sendBinary(webSocket, run, bytes, audio, backlog) },
             onLocalClose = { closeForReconnect(webSocket, run, replacement) },
+            droppedBacklog = { backlog.droppedAudioFrames },
         )
         return replacement
     }
 
-    private fun sendBinary(webSocket: WebSocket, run: Long, bytes: ByteArray): Boolean = synchronized(lock) {
-        if (!isCurrent(webSocket, run) || !connected) return@synchronized false
-        webSocket.send(bytes.toByteString())
+    private fun sendTextLocked(webSocket: WebSocket, run: Long, text: String): Boolean {
+        if (!isCurrent(webSocket, run) || !connected) return false
+        val backlog = sendBacklog
+        val now = SystemClock.elapsedRealtime()
+        backlog.observe(webSocket.queueSize())
+        if (!webSocket.send(text)) return false
+        backlog.sent(text.toByteArray(Charsets.UTF_8).size, audio = false, atMillis = now)
+        backlog.observe(webSocket.queueSize())
+        return true
+    }
+
+    private fun sendBinary(
+        webSocket: WebSocket,
+        run: Long,
+        bytes: ByteArray,
+        audio: Boolean,
+        backlog: RelayAudioBacklog,
+    ): RelayWriteResult = synchronized(lock) {
+        if (!isCurrent(webSocket, run) || !connected) return@synchronized RelayWriteResult.FAILED
+        val now = SystemClock.elapsedRealtime()
+        val queueBytes = webSocket.queueSize()
+        if (audio) {
+            if (backlog.shouldDropAudio(now, queueBytes)) return@synchronized RelayWriteResult.DROPPED
+        } else {
+            backlog.observe(queueBytes)
+        }
+        if (!webSocket.send(bytes.toByteString())) return@synchronized RelayWriteResult.FAILED
+        backlog.sent(bytes.size, audio, now)
+        backlog.observe(webSocket.queueSize())
+        RelayWriteResult.SENT
     }
 
     private fun handlePushed(webSocket: WebSocket, run: Long, frame: JSONObject) {

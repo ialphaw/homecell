@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import TetherCore
+@_spi(TetherApp) import TetherCore
 import WebRTC
 
 @Observable
@@ -17,6 +17,9 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         var rtcFramesTx: Int
         var relayFramesTx: Int
         var rtcSwitches: Int
+        var rtcRestarts: Int
+        var rtcReconnects: Int
+        var relayDroppedBacklog: Int
     }
 
     private struct Metrics {
@@ -24,6 +27,9 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         var rtcFramesTx = 0
         var relayFramesTx = 0
         var rtcSwitches = 0
+        var rtcRestarts = 0
+        var rtcReconnects = 0
+        var relayDroppedBacklog = 0
 
         mutating func recordPath(_ newPath: String) {
             guard path != newPath else { return }
@@ -54,7 +60,12 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var keepaliveTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var iceRestartTask: Task<Void, Never>?
+    @ObservationIgnored private var iceRestartOfferTask: Task<Void, Never>?
+    @ObservationIgnored private var iceRestartPolicy = RtcIceRestartPolicy()
+    @ObservationIgnored private var iceRestartFailureReason: String?
     @ObservationIgnored private var retryCount = 0
+    @ObservationIgnored private var reconnectPending = false
     @ObservationIgnored private var desired = false
     @ObservationIgnored private var hasBeenHealthy = false
     @ObservationIgnored private var routeName = "unknown"
@@ -109,10 +120,17 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         metrics.relayFramesTx += 1
     }
 
+    func didDropRelayAudio() {
+        lock.lock(); defer { lock.unlock() }
+        metrics.relayDroppedBacklog += 1
+    }
+
     func statsSnapshot() -> StatsSnapshot {
         lock.lock(); defer { lock.unlock() }
         return StatsSnapshot(path: metrics.path, rtcFramesTx: metrics.rtcFramesTx,
-                             relayFramesTx: metrics.relayFramesTx, rtcSwitches: metrics.rtcSwitches)
+                             relayFramesTx: metrics.relayFramesTx, rtcSwitches: metrics.rtcSwitches,
+                             rtcRestarts: metrics.rtcRestarts, rtcReconnects: metrics.rtcReconnects,
+                             relayDroppedBacklog: metrics.relayDroppedBacklog)
     }
 
     @MainActor func start() {
@@ -120,6 +138,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         if desired { stop() }
         desired = true
         retryCount = 0
+        reconnectPending = false
         hasBeenHealthy = false
         routeName = "unknown"
         failureReason = nil
@@ -135,6 +154,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         retryTask?.cancel(); retryTask = nil
         closeAttempt(sendBye: true)
         retryCount = 0
+        reconnectPending = false
         state = .off
     }
 
@@ -153,7 +173,12 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
                     self.pendingRemoteCandidates.removeAll(keepingCapacity: true)
                     for candidate in candidates { self.addRemoteCandidate(candidate, to: peerConnection) }
                 } catch {
-                    self?.failAttempt(signal.id, reason: error.localizedDescription)
+                    guard let self, self.currentID == signal.id else { return }
+                    if self.iceRestartPolicy.isPending {
+                        self.iceRestartFailureReason = error.localizedDescription
+                    } else {
+                        self.failAttempt(signal.id, reason: error.localizedDescription)
+                    }
                 }
             }
         case "cand":
@@ -179,6 +204,8 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
             return
         }
 
+        let countsAsReconnect = reconnectPending
+        reconnectPending = false
         let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         currentID = id
         offerSent = false
@@ -188,8 +215,13 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         hasBeenHealthy = false
         routeName = "unknown"
         failureReason = nil
+        iceRestartTask?.cancel(); iceRestartTask = nil
+        iceRestartOfferTask?.cancel(); iceRestartOfferTask = nil
+        iceRestartPolicy = RtcIceRestartPolicy()
+        iceRestartFailureReason = nil
         state = .connecting
         lock.lock()
+        if countsAsReconnect { metrics.rtcReconnects += 1 }
         sendAttemptID = id
         sendChannel = nil
         sendCipher = cipher
@@ -214,8 +246,12 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
 
         let peer = WebRtcPeerDelegate(
             iceStateChanged: { [weak self] state in
-                guard state == .failed || state == .closed else { return }
-                Task { @MainActor [weak self] in self?.peerConnectionFailed(id: id) }
+                let disconnected = state == .disconnected
+                let failed = state == .failed
+                let closed = state == .closed
+                Task { @MainActor [weak self] in
+                    self?.iceConnectionStateChanged(id: id, disconnected: disconnected, failed: failed, closed: closed)
+                }
             },
             candidateGenerated: { [weak self] candidate in
                 let signal = RtcCandidate(sdpMid: candidate.sdpMid, sdpMLineIndex: candidate.sdpMLineIndex,
@@ -287,12 +323,19 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
                 }
             } else if hasBeenHealthy {
                 state = .relay
-                if let unhealthyFor = health.unhealthyFor(at: now), unhealthyFor >= 3_000 {
-                    failAttempt(id, reason: "WebRTC audio became unhealthy")
-                    return
+                if let unhealthyFor = health.unhealthyFor(at: now),
+                   unhealthyFor >= RtcRetry.unhealthyTimeoutMilliseconds, !iceRestartPolicy.isPending {
+                    if let peerConnection,
+                       peerConnection.iceConnectionState == .disconnected ||
+                        peerConnection.iceConnectionState == .failed {
+                        startIceRestart(id: id)
+                    } else {
+                        failAttempt(id, reason: "WebRTC audio became unhealthy")
+                        return
+                    }
                 }
-            } else if now - startedAt >= 10_000 {
-                failAttempt(id, reason: "WebRTC audio did not become healthy within 10 seconds")
+            } else if now - startedAt >= RtcRetry.setupTimeoutMilliseconds {
+                failAttempt(id, reason: "WebRTC audio did not become healthy within 6 seconds")
                 return
             }
             try? await Task.sleep(nanoseconds: 100_000_000)
@@ -348,8 +391,8 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
                     self.sendKeepalive(id: id)
                 }
             }
-        } else {
-            failAttempt(id, reason: "WebRTC data channel closed")
+        } else if !iceRestartPolicy.isPending, !hasBeenHealthy {
+            failureReason = "WebRTC data channel closed"
         }
     }
 
@@ -398,14 +441,86 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         _ = channel.sendData(RTCDataBuffer(data: packet, isBinary: true))
     }
 
-    @MainActor private func peerConnectionFailed(id: String) {
+    @MainActor private func iceConnectionStateChanged(id: String, disconnected: Bool, failed: Bool, closed: Bool) {
         guard isCurrent(id) else { return }
-        failureReason = "ICE connection failed"
+        if disconnected {
+            guard hasBeenHealthy else { return }
+            startIceRestart(id: id)
+        } else if failed {
+            if hasBeenHealthy {
+                startIceRestart(id: id)
+            } else {
+                failureReason = "ICE connection failed"
+            }
+        } else if closed {
+            failureReason = "ICE connection closed"
+        }
+    }
+
+    @MainActor private func startIceRestart(id: String) {
+        guard isCurrent(id), let peerConnection else { return }
+        let restartStartedAt = Self.monotonicMilliseconds()
+        switch iceRestartPolicy.disconnected(at: restartStartedAt) {
+        case .wait:
+            return
+        case .fail:
+            failureReason = "ICE connection failed after its restart"
+            return
+        case .restart:
+            break
+        }
+
+        iceRestartFailureReason = nil
+        let restartDeadline = restartStartedAt + RtcRetry.iceRestartTimeoutMilliseconds
+        iceRestartOfferTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.iceRestartOfferTask = nil }
+            do {
+                self.offerSent = false
+                self.remoteDescriptionSet = false
+                self.pendingLocalCandidates.removeAll(keepingCapacity: true)
+                let offer = try await WebRtcSupport.createOffer(on: peerConnection, iceRestart: true)
+                guard self.isCurrent(id), !Task.isCancelled else { return }
+                try await WebRtcSupport.setLocalDescription(offer, on: peerConnection)
+                guard self.isCurrent(id), !Task.isCancelled else { return }
+                let sdp = peerConnection.localDescription?.sdp ?? offer.sdp
+                self.link.send(MsgType.rtc, RtcSignal(k: "offer", id: id, sdp: sdp))
+                self.lock.lock()
+                self.metrics.rtcRestarts += 1
+                self.lock.unlock()
+                self.offerSent = true
+                self.flushLocalCandidates(id: id)
+            } catch {
+                guard self.isCurrent(id), !Task.isCancelled else { return }
+                self.iceRestartFailureReason = error.localizedDescription
+            }
+        }
+        iceRestartTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let remaining = max(0, restartDeadline - Self.monotonicMilliseconds())
+            if remaining > 0 { try? await Task.sleep(nanoseconds: UInt64(remaining) * 1_000_000) }
+            guard !Task.isCancelled, self.isCurrent(id) else { return }
+            let now = Self.monotonicMilliseconds()
+            guard self.iceRestartPolicy.shouldFail(at: now) else { return }
+            self.lock.lock()
+            let health = self.sendHealth
+            self.lock.unlock()
+            self.iceRestartTask = nil
+            self.iceRestartOfferTask?.cancel(); self.iceRestartOfferTask = nil
+            if health.isHealthy(at: now) {
+                self.iceRestartPolicy.recovered()
+                self.iceRestartFailureReason = nil
+            } else {
+                self.failAttempt(id, reason: self.iceRestartFailureReason ??
+                                 "ICE restart did not restore healthy audio within 2 seconds")
+            }
+        }
     }
 
     @MainActor private func failAttempt(_ id: String, reason: String, sendBye: Bool = true) {
         guard currentID == id else { return }
         LinkJournal.shared.add("call audio: WebRTC path failed: \(reason)")
+        reconnectPending = true
         closeAttempt(sendBye: sendBye)
         state = .relay
         scheduleRetry()
@@ -437,6 +552,10 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         setupTask?.cancel(); setupTask = nil
         monitorTask?.cancel(); monitorTask = nil
         keepaliveTask?.cancel(); keepaliveTask = nil
+        iceRestartTask?.cancel(); iceRestartTask = nil
+        iceRestartOfferTask?.cancel(); iceRestartOfferTask = nil
+        iceRestartPolicy = RtcIceRestartPolicy()
+        iceRestartFailureReason = nil
 
         lock.lock()
         sendHealth.channelClosed(at: Self.monotonicMilliseconds())

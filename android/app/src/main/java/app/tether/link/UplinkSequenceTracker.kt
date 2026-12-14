@@ -7,6 +7,7 @@ internal data class UplinkSequenceDecision(
     val missingFrames: Int,
     val previousSeq: Int? = null,
     val restarted: Boolean = false,
+    val droppedLate: Boolean = false,
 ) {
     val recoveryPlan: UplinkRecoveryPlan
         get() = when (missingFrames) {
@@ -26,6 +27,7 @@ internal class UplinkSequenceTracker {
     private var recentNext = 0
     private var lastSeq = -1
     private var backwards = 0
+    private var lastDuplicateAtMs: Long? = null
 
     fun reset() {
         recent.fill(-1)
@@ -33,18 +35,28 @@ internal class UplinkSequenceTracker {
         recentNext = 0
         lastSeq = -1
         backwards = 0
+        lastDuplicateAtMs = null
     }
 
-    /** Null means a recent duplicate or one of the first two genuinely-unseen frames behind the current sequence. */
+    /** Null means a duplicate, a just-trailed alternate-path frame, or an unseen frame within the late window. */
     fun accept(seq: Int, nowMs: Long): UplinkSequenceDecision? {
         val current = seq and SEQUENCE_MASK
-        if (hasSeenRecently(current, nowMs)) return null
+        val previous = lastSeq.takeIf { it >= 0 }
+        if (hasSeenRecently(current, nowMs)) {
+            lastDuplicateAtMs = nowMs
+            return null
+        }
         remember(current, nowMs)
 
-        val previous = lastSeq
-        val gap = if (previous < 0) 1 else (current - previous) and SEQUENCE_MASK
-        if (previous >= 0 && gap > HALF_SEQUENCE_SPACE) {
-            if (++backwards < RESTART_AFTER) return null
+        val gap = if (previous == null) 1 else (current - previous) and SEQUENCE_MASK
+        if (previous != null && gap > HALF_SEQUENCE_SPACE) {
+            if (++backwards < RESTART_AFTER) {
+                return if (isLate(previous, current) && !justObservedAlternatePathCopy(nowMs)) {
+                    UplinkSequenceDecision(missingFrames = 0, previousSeq = previous, droppedLate = true)
+                } else {
+                    null
+                }
+            }
             backwards = 0
             lastSeq = current
             return UplinkSequenceDecision(missingFrames = 0, previousSeq = previous, restarted = true)
@@ -54,6 +66,16 @@ internal class UplinkSequenceTracker {
         lastSeq = current
         return UplinkSequenceDecision(missingFrames = gap - 1)
     }
+
+    private fun isLate(previous: Int?, current: Int): Boolean {
+        if (previous == null) return false
+        val behind = (previous - current) and SEQUENCE_MASK
+        return behind in 1 until HALF_SEQUENCE_SPACE && behind.toLong() * FRAME_MS > MAX_LATE_MS
+    }
+
+    /** After a duplicate proves another path is still trailing, don't count its just-arriving frames as late drops. */
+    private fun justObservedAlternatePathCopy(nowMs: Long): Boolean =
+        lastDuplicateAtMs?.let { nowMs - it in 0..ALTERNATE_PATH_GRACE_MS } == true
 
     private fun hasSeenRecently(seq: Int, nowMs: Long): Boolean {
         for (i in recent.indices) {
@@ -77,5 +99,8 @@ internal class UplinkSequenceTracker {
         const val HALF_SEQUENCE_SPACE = 0x8000
         const val RESTART_AFTER = 3
         const val DUPLICATE_MS = 2_000L
+        const val FRAME_MS = 20L
+        const val MAX_LATE_MS = 200L
+        const val ALTERNATE_PATH_GRACE_MS = 200L
     }
 }

@@ -48,8 +48,9 @@ enum WebRtcSupport {
         return peerConnection.dataChannel(forLabel: label, configuration: configuration)
     }
 
-    static func createOffer(on peerConnection: RTCPeerConnection) async throws -> RTCSessionDescription {
-        let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
+    static func createOffer(on peerConnection: RTCPeerConnection, iceRestart: Bool = false) async throws -> RTCSessionDescription {
+        let mandatory: [String: String]? = iceRestart ? ["IceRestart": "true"] : nil
+        let constraints = RTCMediaConstraints(mandatoryConstraints: mandatory, optionalConstraints: nil)
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<RTCSessionDescription, Error>) in
             peerConnection.offer(for: constraints) { description, error in
                 if let error { continuation.resume(throwing: error) }

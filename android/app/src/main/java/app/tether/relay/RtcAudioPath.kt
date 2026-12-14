@@ -18,6 +18,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -47,6 +48,9 @@ internal class RtcAudioPath(
     private val rtcTx = AtomicLong()
     private val rtcRx = AtomicLong()
     private val semanticRejects = AtomicLong()
+    private val rtcRestarts = AtomicLong()
+    private val rtcReconnects = AtomicLong()
+    private val reconnectTracker = RtcReconnectTracker()
     @Volatile private var active: Session? = null
     @Volatile private var cipherForStats: RtcAudioCipher? = null
     @Volatile private var rejectedAtStart = 0
@@ -61,7 +65,9 @@ internal class RtcAudioPath(
             when (message.b.optString("k")) {
                 "offer" -> startOffer(message.b)
                 "cand" -> addRemoteCandidate(message.b)
-                "bye" -> active?.takeIf { it.id == message.b.optString("id") }?.let { closeSession(it, "bye") }
+                "bye" -> active?.takeIf { it.id == message.b.optString("id") }?.let {
+                    closeSession(it, "bye", failed = true)
+                }
             }
         }
     }
@@ -72,6 +78,9 @@ internal class RtcAudioPath(
         rtcRx.set(0)
         semanticRejectsAtStart = semanticRejects.get()
         rejectedAtStart = cipherForStats?.rejected ?: 0
+        rtcRestarts.set(0)
+        rtcReconnects.set(0)
+        reconnectTracker.reset()
         router.reset(SystemClock.elapsedRealtime())
     }
 
@@ -85,6 +94,8 @@ internal class RtcAudioPath(
             rx = rtcRx.get(),
             switches = router.switches,
             rejected = rejected,
+            restarts = rtcRestarts.get(),
+            reconnects = rtcReconnects.get(),
         )
     }
 
@@ -93,7 +104,7 @@ internal class RtcAudioPath(
         if (connection.audioSidePath === sendHook) connection.audioSidePath = null
         if (terminal) this.terminal = true
         executor.execute {
-            active?.let { closeSession(it, reason) }
+            active?.let { closeSession(it, reason, failed = false) }
             if (terminal) executor.shutdown()
         }
     }
@@ -103,12 +114,27 @@ internal class RtcAudioPath(
         val sdp = body.optString("sdp")
         if (!RtcSignal.isValidId(id) || sdp.isBlank()) return
 
-        active?.let { closeSession(it, "replaced") }
+        val current = active
+        when (rtcOfferDisposition(current?.id, id)) {
+            RtcOfferDisposition.ICE_RESTART -> {
+                applyRemoteOffer(current!!, sdp, iceRestart = true)
+                return
+            }
+            RtcOfferDisposition.NEW_ATTEMPT -> Unit
+        }
+
+        current?.let { closeSession(it, "replaced", failed = true) }
+        if (reconnectTracker.startedAfterFailure()) rtcReconnects.incrementAndGet()
         val cipher = connection.rtcAudioCipher() ?: return
         cipherForStats = cipher
         val session = Session(id, cipher)
         active = session
         connection.audioSidePath = sendHook
+        session.setupTimeout = executor.schedule({
+            if (isActive(session) && !session.setupComplete) {
+                closeSession(session, "setup not healthy within ${SETUP_TIMEOUT_MS}ms", failed = true)
+            }
+        }, SETUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         log("rtc: offer id=$id")
 
         try {
@@ -125,28 +151,46 @@ internal class RtcAudioPath(
             val peerConnection = webRtc.createPeerConnection(rtcConfig, peerObserver(session))
                 ?: throw IOException("peer connection creation failed")
             session.peerConnection = peerConnection
+            applyRemoteOffer(session, sdp, iceRestart = false)
+        } catch (_: Exception) {
+            closeSession(session, "setup failed", failed = true)
+        }
+    }
+
+    private fun applyRemoteOffer(session: Session, sdp: String, iceRestart: Boolean) {
+        if (!isActive(session) || session.remoteOfferPending) return
+        val peerConnection = session.peerConnection ?: return
+        session.remoteOfferPending = true
+        session.remoteDescriptionSet = false
+        if (iceRestart) session.pendingRemoteCandidates.clear()
+        try {
             peerConnection.setRemoteDescription(object : SdpObserver {
                 override fun onCreateSuccess(description: SessionDescription) = Unit
                 override fun onCreateFailure(error: String) = Unit
                 override fun onSetSuccess() {
                     executor.execute {
                         if (!isActive(session)) return@execute
+                        session.remoteOfferPending = false
                         session.remoteDescriptionSet = true
                         session.pendingRemoteCandidates.forEach { session.peerConnection?.addIceCandidate(it) }
                         session.pendingRemoteCandidates.clear()
-                        createAnswer(session)
+                        createAnswer(session, countIceRestart = iceRestart)
                     }
                 }
                 override fun onSetFailure(error: String) {
-                    executor.execute { closeSession(session, "remote description failed") }
+                    executor.execute {
+                        session.remoteOfferPending = false
+                        closeSession(session, "remote description failed", failed = true)
+                    }
                 }
             }, SessionDescription(SessionDescription.Type.OFFER, sdp))
         } catch (_: Exception) {
-            closeSession(session, "setup failed")
+            session.remoteOfferPending = false
+            closeSession(session, "remote description failed", failed = true)
         }
     }
 
-    private fun createAnswer(session: Session) {
+    private fun createAnswer(session: Session, countIceRestart: Boolean) {
         val peerConnection = session.peerConnection ?: return
         peerConnection.createAnswer(object : SdpObserver {
             override fun onCreateSuccess(description: SessionDescription) {
@@ -161,20 +205,21 @@ internal class RtcAudioPath(
                                 if (!isActive(session)) return@execute
                                 val localSdp = session.peerConnection?.localDescription?.description ?: description.description
                                 connection.sendUrgent(Message(T.RTC, signal("answer", session.id).put("sdp", localSdp)))
+                                if (countIceRestart) rtcRestarts.incrementAndGet()
                             }
                         }
                         override fun onSetFailure(error: String) {
-                            executor.execute { closeSession(session, "local description failed") }
+                            executor.execute { closeSession(session, "local description failed", failed = true) }
                         }
                     }, description)
                 }
             }
             override fun onSetSuccess() = Unit
             override fun onCreateFailure(error: String) {
-                executor.execute { closeSession(session, "answer creation failed") }
+                executor.execute { closeSession(session, "answer creation failed", failed = true) }
             }
             override fun onSetFailure(error: String) {
-                executor.execute { closeSession(session, "answer creation failed") }
+                executor.execute { closeSession(session, "answer creation failed", failed = true) }
             }
         }, MediaConstraints())
     }
@@ -188,8 +233,34 @@ internal class RtcAudioPath(
         },
         onDataChannel = { channel -> executor.execute { attachDataChannel(session, channel) } },
         onIceConnectionState = { state ->
-            if (state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED) {
-                executor.execute { closeSession(session, "ICE ${state.name.lowercase()}") }
+            executor.execute {
+                if (!isActive(session)) return@execute
+                when (state) {
+                    PeerConnection.IceConnectionState.DISCONNECTED,
+                    PeerConnection.IceConnectionState.FAILED -> {
+                        if (!session.iceDisconnected) {
+                            session.iceDisconnected = true
+                            session.iceFailureState = state.name.lowercase()
+                            session.iceDisconnectGrace.disconnected(SystemClock.elapsedRealtime())
+                            session.iceDisconnectTimeout = executor.schedule({
+                                val now = SystemClock.elapsedRealtime()
+                                if (isActive(session) && session.iceDisconnected && session.iceDisconnectGrace.shouldFail(now)) {
+                                    closeSession(session, "ICE ${session.iceFailureState} for ${ICE_RESTART_WAIT_MS}ms", failed = true)
+                                }
+                            }, ICE_RESTART_WAIT_MS, TimeUnit.MILLISECONDS)
+                        }
+                    }
+                    PeerConnection.IceConnectionState.CONNECTED,
+                    PeerConnection.IceConnectionState.COMPLETED -> {
+                        session.iceDisconnected = false
+                        session.iceDisconnectGrace.reconnected()
+                        session.iceDisconnectTimeout?.cancel(false)
+                        session.iceDisconnectTimeout = null
+                    }
+                    PeerConnection.IceConnectionState.CLOSED ->
+                        closeSession(session, "ICE ${state.name.lowercase()}", failed = true)
+                    else -> Unit
+                }
             }
         },
     )
@@ -228,7 +299,15 @@ internal class RtcAudioPath(
                 source.get(bytes)
                 executor.execute {
                     if (!isActive(session) || session.dataChannel !== channel) return@execute
-                    session.receiver?.receive(bytes, SystemClock.elapsedRealtime())
+                    val now = SystemClock.elapsedRealtime()
+                    if (session.receiver?.receive(bytes, now) == true) {
+                        session.lastReceivedAt = now
+                        if (!session.setupComplete && router.isHealthy(now)) {
+                            session.setupComplete = true
+                            session.setupTimeout?.cancel(false)
+                            session.setupTimeout = null
+                        }
+                    }
                 }
             }
         })
@@ -245,11 +324,19 @@ internal class RtcAudioPath(
                     router.channelOpened(now)
                     keepaliveCadence.reset()
                     log("rtc: open route=${session.route}")
+                    session.healthWatchdog = executor.scheduleAtFixedRate({
+                        if (!isActive(session) || session.iceDisconnected || session.lastReceivedAt == null) return@scheduleAtFixedRate
+                        val now = SystemClock.elapsedRealtime()
+                        if (router.unhealthyFor(now)?.let { it >= UNHEALTHY_TEARDOWN_MS } == true) {
+                            closeSession(session, "RTC unhealthy for ${UNHEALTHY_TEARDOWN_MS}ms", failed = true)
+                        }
+                    }, KEEPALIVE_MS, KEEPALIVE_MS, TimeUnit.MILLISECONDS)
                     scheduleKeepalives(session)
                     pollRouteStats(session)
                 }
             }
-            DataChannel.State.CLOSING, DataChannel.State.CLOSED -> closeSession(session, "data channel closed")
+            DataChannel.State.CLOSING, DataChannel.State.CLOSED ->
+                closeSession(session, "data channel closed", failed = true)
             else -> Unit
         }
     }
@@ -338,12 +425,16 @@ internal class RtcAudioPath(
         }, STATS_POLL_MS, TimeUnit.MILLISECONDS)
     }
 
-    private fun closeSession(session: Session, reason: String) {
+    private fun closeSession(session: Session, reason: String, failed: Boolean) {
         if (!isActive(session)) return
         active = null
+        if (failed) reconnectTracker.attemptFailed()
         router.channelClosed(SystemClock.elapsedRealtime())
         session.keepalive?.cancel(false)
         session.statsPoll?.cancel(false)
+        session.setupTimeout?.cancel(false)
+        session.healthWatchdog?.cancel(false)
+        session.iceDisconnectTimeout?.cancel(false)
         synchronized(session.sendLock) {
             session.disposed = true
             session.dataChannel?.let(webRtc::disposeDataChannel)
@@ -370,8 +461,17 @@ internal class RtcAudioPath(
         var receiver: RtcAudioPacketReceiver? = null
         var keepalive: ScheduledFuture<*>? = null
         var statsPoll: ScheduledFuture<*>? = null
+        var setupTimeout: ScheduledFuture<*>? = null
+        var healthWatchdog: ScheduledFuture<*>? = null
+        var iceDisconnectTimeout: ScheduledFuture<*>? = null
+        val iceDisconnectGrace = RtcIceDisconnectGrace()
+        var iceFailureState = "disconnected"
         val pendingRemoteCandidates = ArrayList<IceCandidate>()
+        @Volatile var lastReceivedAt: Long? = null
         var remoteDescriptionSet = false
+        var remoteOfferPending = false
+        var setupComplete = false
+        var iceDisconnected = false
         var channelOpened = false
         var route = "unknown"
         var routeReported = false
@@ -381,8 +481,49 @@ internal class RtcAudioPath(
         private const val DATA_CHANNEL = "audio"
         private const val KEEPALIVE_MS = 250L
         private const val STATS_POLL_MS = 500L
+        private const val SETUP_TIMEOUT_MS = 6_000L
+        private const val UNHEALTHY_TEARDOWN_MS = 1_500L
+        private const val ICE_RESTART_WAIT_MS = 2_000L
     }
 }
+
+internal enum class RtcOfferDisposition { NEW_ATTEMPT, ICE_RESTART }
+
+internal class RtcReconnectTracker {
+    private val failedAttemptPending = AtomicBoolean()
+
+    fun reset() {
+        failedAttemptPending.set(false)
+    }
+
+    fun attemptFailed() {
+        failedAttemptPending.set(true)
+    }
+
+    fun startedAfterFailure(): Boolean = failedAttemptPending.getAndSet(false)
+}
+
+internal fun rtcOfferDisposition(activeAttemptId: String?, incomingAttemptId: String): RtcOfferDisposition =
+    if (activeAttemptId != null && activeAttemptId == incomingAttemptId) {
+        RtcOfferDisposition.ICE_RESTART
+    } else {
+        RtcOfferDisposition.NEW_ATTEMPT
+    }
+internal class RtcIceDisconnectGrace(private val timeoutMs: Long = 2_000L) {
+    private var disconnectedAt: Long? = null
+
+    fun disconnected(at: Long) {
+        if (disconnectedAt == null) disconnectedAt = at
+    }
+
+    fun reconnected() {
+        disconnectedAt = null
+    }
+
+    fun shouldFail(at: Long): Boolean =
+        disconnectedAt?.let { at >= it && at - it >= timeoutMs } == true
+}
+
 
 internal fun guardedRtcSend(closed: Boolean, send: () -> Boolean): Boolean {
     if (closed) return false
@@ -399,6 +540,8 @@ internal data class RtcAudioPathStats(
     val rx: Long,
     val switches: Long,
     val rejected: Long,
+    val restarts: Long,
+    val reconnects: Long,
 )
 
 /** Counts relay↔RTC path changes based on whether this frame's RTC copy was actually sent. */
@@ -414,6 +557,7 @@ internal class RtcAudioRouter(private val health: RtcHealth) {
     fun channelClosed(at: Long) = synchronized(healthLock) { health.channelClosed(at) }
     fun received(at: Long) = synchronized(healthLock) { health.received(at) }
     fun isHealthy(at: Long): Boolean = synchronized(healthLock) { health.isHealthy(at) }
+    fun unhealthyFor(at: Long): Long? = synchronized(healthLock) { health.unhealthyFor(at) }
 
     fun send(at: Long, tryRtc: () -> Boolean): Boolean {
         val rtc = tryRtc()

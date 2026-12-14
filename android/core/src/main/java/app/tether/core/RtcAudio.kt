@@ -206,10 +206,10 @@ class RtcHealth {
 
 object RtcRetry {
     fun delay(attempt: Int): Long = when {
-        attempt <= 0 -> 2_000L
-        attempt == 1 -> 4_000L
-        attempt == 2 -> 8_000L
-        else -> 15_000L
+        attempt <= 0 -> 500L
+        attempt == 1 -> 1_000L
+        attempt == 2 -> 2_000L
+        else -> 4_000L
     }
 }
 

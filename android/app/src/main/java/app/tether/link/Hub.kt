@@ -162,11 +162,13 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         if (terminal) rtcAudioPaths.remove(c)
     }
 
-    private fun audioPathSummary(c: Connection?): String {
+    private fun audioPathSummary(c: Connection?, rxDroppedLate: Long): String {
         val rtc = c?.let { rtcAudioPaths[it]?.stats() }
         return "path=${rtc?.path ?: "relay"} rtc_frames_tx=${rtc?.tx ?: 0} rtc_frames_rx=${rtc?.rx ?: 0} " +
             "relay_frames_tx=${c?.relayAudioTx ?: 0} relay_frames_rx=${c?.relayAudioRx ?: 0} " +
-            "rtc_switches=${rtc?.switches ?: 0} rtc_rejected=${rtc?.rejected ?: 0}"
+            "rtc_switches=${rtc?.switches ?: 0} rtc_rejected=${rtc?.rejected ?: 0} " +
+            "rtc_restarts=${rtc?.restarts ?: 0} rtc_reconnects=${rtc?.reconnects ?: 0} " +
+            "relay_dropped_backlog=${c?.relayAudioDroppedBacklog ?: 0} rx_dropped_late=$rxDroppedLate"
     }
 
     /** A connection as the extensions see it. Unsolicited extension messages follow the broadcast rules (test isolation). */
@@ -1154,6 +1156,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         @Volatile private var paused = false
         private var seq = 0
         private val uplinkSequence = UplinkSequenceTracker()
+        @Volatile var rxDroppedLate = 0L; private set
         @Volatile var upLost = 0; private set
         /**
          * Until the helper's start INFO says this call's audio path is open (HelperBridge clears the last one with every
@@ -1194,7 +1197,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         val downSpacing = Spacing()
         val upSpacing = Spacing()
         fun resetStats() {
-            downFrames = 0; encodeNanos = 0; upFrames = 0; decodeNanos = 0; echoNanos = 0; echoCount = 0; upLost = 0; upEarly = 0
+            downFrames = 0; encodeNanos = 0; upFrames = 0; decodeNanos = 0; echoNanos = 0; echoCount = 0; upLost = 0; upEarly = 0; rxDroppedLate = 0
             downSpacing.reset(); upSpacing.reset(); target?.audioDelay?.reset()
         }
 
@@ -1211,7 +1214,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
                 (d?.let { "link queue %.1f ms avg %.0f ms max, %d late, %d overflow; ".format(it.avgMs, it.maxMs, it.late, it.overflow) } ?: "") +
                 "up %d frames (%d before the call's audio path opened), arrival jitter %.1f ms worst %.0f ms (%d long gaps), concealed %d".format(
                     upFrames, upEarly, upSpacing.jitterMs, upSpacing.worstMs, upSpacing.longGaps, upLost) +
-                (link?.let { "; $it" } ?: "") + "; " + audioPathSummary(c)
+                (link?.let { "; $it" } ?: "") + "; " + audioPathSummary(c, rxDroppedLate)
         }
 
         /** After the helper's own figures for the call came in (they follow its stop), tell the client and log both. */
@@ -1841,6 +1844,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             if (f.codec != k.id) return
             val t0 = System.nanoTime()
             val decision = uplinkSequence.accept(f.seq, SystemClock.elapsedRealtime()) ?: return
+            if (decision.droppedLate) { rxDroppedLate++; return }
             if (decision.restarted) {
                 Log.i(TAG, "uplink sequence restarted (${decision.previousSeq} → ${f.seq}): following it")
             }

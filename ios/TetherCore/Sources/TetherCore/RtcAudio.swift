@@ -239,12 +239,151 @@ public struct RtcHealth: Sendable {
 }
 
 public enum RtcRetry {
+    public static let unhealthyTimeoutMilliseconds: Int64 = 1_500
+    public static let setupTimeoutMilliseconds: Int64 = 6_000
+    public static let iceRestartTimeoutMilliseconds: Int64 = 2_000
+
     public static func delay(attempt: Int) -> Int64 {
         switch attempt {
-        case ...0: return 2_000
-        case 1: return 4_000
-        case 2: return 8_000
-        default: return 15_000
+        case ...0: return 500
+        case 1: return 1_000
+        case 2: return 2_000
+        default: return 4_000
         }
     }
 }
+
+/// Tracks accepted 16-bit frame sequence numbers so dual-path copies are not mistaken for late audio.
+public struct AudioFrameSequenceWindow: Sendable {
+    public enum Observation: Equatable, Sendable {
+        case first
+        /// A forward sequence advance; the gap includes the newly received frame.
+        case advanced(gap: Int)
+        case duplicate
+        case late
+        case outOfOrder
+    }
+
+    private static let historySize = 1 << 15
+    private static let historyMask = UInt64((1 << 15) - 1)
+    private var latestSeq: UInt16?
+    private var latestPosition: UInt64 = 0
+    /// Retains one half-range of extended sequence positions, enough to distinguish wrapped duplicates.
+    private var receivedPositions = [UInt64](repeating: .max, count: historySize)
+
+    public init() {}
+
+    public static func isLate(seq: UInt16, latestSeq: UInt16) -> Bool {
+        Int16(bitPattern: latestSeq &- seq) > 10
+    }
+
+    public mutating func observe(_ seq: UInt16) -> Observation {
+        guard let latestSeq else {
+            self.latestSeq = seq
+            remember(latestPosition)
+            return .first
+        }
+
+        let gap = Int(Int16(bitPattern: seq &- latestSeq))
+        if gap > 0 {
+            latestPosition &+= UInt64(gap)
+            self.latestSeq = seq
+            remember(latestPosition)
+            return .advanced(gap: gap)
+        }
+        if gap == 0 { return .duplicate }
+
+        let behind = UInt64(-gap)
+        if latestPosition >= behind {
+            let position = latestPosition - behind
+            if receivedPositions[Int(position & Self.historyMask)] == position {
+                return .duplicate
+            }
+        }
+        return Self.isLate(seq: seq, latestSeq: latestSeq) ? .late : .outOfOrder
+    }
+
+    /// Starts a new audio stream without reallocating the history buffer.
+    public mutating func reset() {
+        latestSeq = nil
+        latestPosition &+= UInt64(Self.historySize)
+    }
+
+    private mutating func remember(_ position: UInt64) {
+        receivedPositions[Int(position & Self.historyMask)] = position
+    }
+}
+
+@_spi(TetherApp) public struct RtcIceRestartPolicy: Sendable {
+    public enum Action: Equatable, Sendable {
+        case restart
+        case wait
+        case fail
+    }
+
+    private var attempted = false
+    private var deadline: Int64?
+
+    public init() {}
+
+    public var isPending: Bool { deadline != nil }
+
+    public mutating func disconnected(at now: Int64) -> Action {
+        if deadline != nil { return .wait }
+        guard !attempted else { return .fail }
+        attempted = true
+        deadline = now + RtcRetry.iceRestartTimeoutMilliseconds
+        return .restart
+    }
+
+    public func shouldFail(at now: Int64) -> Bool {
+        guard let deadline else { return false }
+        return now >= deadline
+    }
+
+    public mutating func recovered() { deadline = nil }
+}
+
+struct RelayAudioBacklog: Sendable {
+    private struct InFlightBatch: Sendable {
+        let id: UInt64
+        let frameCount: Int
+        let startedAt: Int64
+    }
+
+    private static let maxInFlightFrames = 3
+    private static let maxAgeMilliseconds: Int64 = 200
+    private var batches: [InFlightBatch] = []
+    private var nextID: UInt64 = 0
+
+    var inFlightFrames: Int { batches.reduce(0) { $0 + $1.frameCount } }
+
+    func shouldDropNewFrame(at now: Int64) -> Bool {
+        if inFlightFrames > Self.maxInFlightFrames { return true }
+        var oldest: Int64?
+        for batch in batches {
+            if let previous = oldest { oldest = min(previous, batch.startedAt) }
+            else { oldest = batch.startedAt }
+        }
+        guard let oldest, now >= oldest else { return false }
+        return now - oldest > Self.maxAgeMilliseconds
+    }
+
+    mutating func handedToSocket(frameCount: Int, at now: Int64) -> UInt64? {
+        guard frameCount > 0 else { return nil }
+        nextID &+= 1
+        batches.append(InFlightBatch(id: nextID, frameCount: frameCount, startedAt: now))
+        return nextID
+    }
+
+    mutating func sendCompleted(_ id: UInt64) {
+        batches.removeAll { $0.id == id }
+    }
+
+    mutating func reset() {
+        batches.removeAll(keepingCapacity: true)
+        nextID = 0
+    }
+}
+
+

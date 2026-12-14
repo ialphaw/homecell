@@ -5,7 +5,7 @@ import Crypto
 #endif
 import Foundation
 import XCTest
-@testable import TetherCore
+@_spi(TetherApp) @testable import TetherCore
 
 final class RtcAudioTests: XCTestCase {
     private let c2pRecordKey = Data(repeating: 0x11, count: 32)
@@ -132,7 +132,80 @@ final class RtcAudioTests: XCTestCase {
     }
 
     func testRetryDelaySchedule() {
-        XCTAssertEqual((0...4).map(RtcRetry.delay(attempt:)), [2_000, 4_000, 8_000, 15_000, 15_000])
+        XCTAssertEqual((0...4).map(RtcRetry.delay(attempt:)), [500, 1_000, 2_000, 4_000, 4_000])
+        XCTAssertEqual(RtcRetry.setupTimeoutMilliseconds, 6_000)
+    }
+
+    func testUnhealthyWindowExpiresAfter1500Milliseconds() {
+        var health = RtcHealth()
+        health.channelOpened(at: 0)
+        health.received(at: 0)
+
+        XCTAssertEqual(health.unhealthyFor(at: 2_499), 1_499)
+        XCTAssertEqual(health.unhealthyFor(at: 2_500), RtcRetry.unhealthyTimeoutMilliseconds)
+    }
+
+    func testIceRestartGetsTwoSecondsBeforeFailingAndRunsOnce() {
+        var policy = RtcIceRestartPolicy()
+
+        XCTAssertEqual(policy.disconnected(at: 100), .restart)
+        XCTAssertFalse(policy.shouldFail(at: 2_099))
+        XCTAssertEqual(policy.disconnected(at: 1_000), .wait)
+        XCTAssertTrue(policy.shouldFail(at: 2_100))
+
+        policy.recovered()
+        XCTAssertFalse(policy.shouldFail(at: 5_000))
+        XCTAssertEqual(policy.disconnected(at: 5_000), .fail)
+    }
+
+    func testRelayAudioBacklogDropsAfterThreeInflightFrames() {
+        var backlog = RelayAudioBacklog()
+        for _ in 0..<3 {
+            _ = backlog.handedToSocket(frameCount: 1, at: 100)
+        }
+
+        XCTAssertFalse(backlog.shouldDropNewFrame(at: 100))
+        _ = backlog.handedToSocket(frameCount: 1, at: 100)
+        XCTAssertTrue(backlog.shouldDropNewFrame(at: 100))
+    }
+
+    func testRelayAudioBacklogDropsWhenOldestFrameIsOlderThan200Milliseconds() {
+        var backlog = RelayAudioBacklog()
+        _ = backlog.handedToSocket(frameCount: 1, at: 100)
+
+        XCTAssertFalse(backlog.shouldDropNewFrame(at: 300))
+        XCTAssertTrue(backlog.shouldDropNewFrame(at: 301))
+    }
+
+    func testRelayAudioBacklogClearsFramesWhenSocketSendCompletes() throws {
+        var backlog = RelayAudioBacklog()
+        let sendID = try XCTUnwrap(backlog.handedToSocket(frameCount: 2, at: 100))
+
+        backlog.sendCompleted(sendID)
+
+        XCTAssertEqual(backlog.inFlightFrames, 0)
+        XCTAssertFalse(backlog.shouldDropNewFrame(at: 500))
+    }
+
+    func testAudioFramesOlderThan200MillisecondsAreLateAcrossSequenceWrap() {
+        XCTAssertFalse(AudioFrameSequenceWindow.isLate(seq: 1, latestSeq: 11))
+        XCTAssertTrue(AudioFrameSequenceWindow.isLate(seq: 0, latestSeq: 11))
+        XCTAssertTrue(AudioFrameSequenceWindow.isLate(seq: 65_530, latestSeq: 5))
+    }
+    func testReceivedLateSequenceDuplicateIsNotClassifiedAsLate() {
+        var window = AudioFrameSequenceWindow()
+
+        XCTAssertEqual(window.observe(65_530), .first)
+        XCTAssertEqual(window.observe(5), .advanced(gap: 11))
+        XCTAssertEqual(window.observe(65_530), .duplicate)
+    }
+
+    func testNeverReceivedSequenceMoreThanTenFramesBehindIsLate() {
+        var window = AudioFrameSequenceWindow()
+
+        XCTAssertEqual(window.observe(65_530), .first)
+        XCTAssertEqual(window.observe(5), .advanced(gap: 11))
+        XCTAssertEqual(window.observe(65_529), .late)
     }
 
     func testRtcSignalAndCandidateRoundTripAndIDValidation() throws {

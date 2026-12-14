@@ -23,8 +23,8 @@ class UplinkSequenceTrackerTest {
         val tracker = UplinkSequenceTracker()
         for (seq in 100..110) assertNotNull(tracker.accept(seq, (seq - 100) * 20L))
 
-        assertNull(tracker.accept(99, 201L))
-        assertNull(tracker.accept(98, 202L))
+        assertTrue(tracker.accept(99, 201L)!!.droppedLate)
+        assertTrue(tracker.accept(98, 202L)!!.droppedLate)
         val restarted = tracker.accept(97, 203L)
 
         assertNotNull(restarted)
@@ -38,8 +38,8 @@ class UplinkSequenceTrackerTest {
         for (seq in 0..300) assertNotNull(tracker.accept(seq, seq * 20L))
 
         val restartAt = 300L * 20 + 3_000
-        assertNull(tracker.accept(0, restartAt))
-        assertNull(tracker.accept(1, restartAt + 20))
+        assertTrue(tracker.accept(0, restartAt)!!.droppedLate)
+        assertTrue(tracker.accept(1, restartAt + 20)!!.droppedLate)
         val restarted = tracker.accept(2, restartAt + 40)
 
         assertNotNull(restarted)
@@ -48,6 +48,36 @@ class UplinkSequenceTrackerTest {
         val acceptedAfterRestart = tracker.accept(3, restartAt + 60)
         assertNotNull(acceptedAfterRestart)
         assertTrue(!acceptedAfterRestart!!.restarted)
+    }
+
+    @Test fun alreadyReceivedFrameOver200msBehindLatestRemainsSilent() {
+        val tracker = UplinkSequenceTracker()
+        for (seq in 100..111) assertNotNull(tracker.accept(seq, (seq - 100) * 20L))
+
+        assertNull(tracker.accept(100, 260L))
+    }
+
+    @Test fun unseenFrameElevenFramesBehindLatestIsReportedLate() {
+        val tracker = UplinkSequenceTracker()
+        for (seq in 101..111) assertNotNull(tracker.accept(seq, (seq - 101) * 20L))
+
+        val late = tracker.accept(100, 240L)
+        assertNotNull(late)
+        assertTrue(late!!.droppedLate)
+    }
+
+    @Test fun audioMoreThan200msBehindLatestSequenceIsReportedLate() {
+        val tracker = UplinkSequenceTracker()
+        assertNotNull(tracker.accept(100, 0L))
+        for (seq in 102..111) assertNotNull(tracker.accept(seq, (seq - 100) * 20L))
+
+        // An unseen frame exactly 200 ms behind is within the allowed window.
+        assertNull(tracker.accept(101, 240L))
+
+        // An unseen frame 240 ms behind is discarded and exposed to the caller for counting.
+        val late = tracker.accept(99, 260L)
+        assertNotNull(late)
+        assertTrue(late!!.droppedLate)
     }
 
     @Test fun oneAndTwoMissingFramesRequestFecWithTheRequiredConcealmentOrder() {

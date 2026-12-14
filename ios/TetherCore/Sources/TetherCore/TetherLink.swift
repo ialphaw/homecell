@@ -39,10 +39,12 @@ public protocol AudioSidePath: AnyObject {
     func trySendAudio(_ frame: AudioFrame) -> Bool
     /// Notifies the side path after the relay copy has been queued on the link.
     func didSendRelayAudio(_ frame: AudioFrame)
+    func didDropRelayAudio()
 }
 
 public extension AudioSidePath {
     func didSendRelayAudio(_ frame: AudioFrame) {}
+    func didDropRelayAudio() {}
 }
 
 /// Client side of the Tether link: BLE or relay transport, handshake, sealed records, keepalive and reconnect.
@@ -86,6 +88,8 @@ public final class TetherLink: NSObject {
     private var relayHandshakeItem: DispatchWorkItem?
     private var relayPeerIsUp = false
     private var relaySendsInFlight = 0
+    private var relayAudioBacklog = RelayAudioBacklog()
+    private var relayAudioFramesInBuffer = 0
     private var relayAppIsActive = false
     private var relayForegroundTimer: DispatchSourceTimer?
     private var relayPathMonitorStarted = false
@@ -258,15 +262,18 @@ public final class TetherLink: NSObject {
         queue.async {
             guard self.state.isConnected, let session = self.session else { return }
             let sidePath = self.audioSidePath
-            if self.transport == "relay" { _ = sidePath?.trySendAudio(frame) }
-            // Drop-late: if the transport is backed up by more than ~100 ms of audio, skip this frame.
             if self.transport == "relay" {
-                if self.relaySendsInFlight > 5 { return }
+                _ = sidePath?.trySendAudio(frame)
+                let now = Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000)
+                if self.relayAudioBacklog.shouldDropNewFrame(at: now) {
+                    sidePath?.didDropRelayAudio()
+                    return
+                }
             } else if self.outBuffer.count > 4096 || self.audioBacklog > 5 {
                 return
             }
             guard let r = try? session.seal(channel: Proto.channelAudio, frame.encoded()) else { return }
-            self.write(r.encoded())
+            self.write(r.encoded(), relayAudioFrames: self.transport == "relay" ? 1 : 0)
             if self.transport == "relay" { sidePath?.didSendRelayAudio(frame) }
         }
     }
@@ -449,6 +456,8 @@ public final class TetherLink: NSObject {
         keys = nil
         reader = RecordReader()
         outBuffer = Data()
+        relayAudioFramesInBuffer = 0
+        relayAudioBacklog.reset()
         audioBacklog = relaySocket == nil ? 0 : relaySendsInFlight * 2
         transport = "none"
         settingUp = false
@@ -617,10 +626,11 @@ public final class TetherLink: NSObject {
         write(hs.hello().encoded())
     }
 
-    private func write(_ bytes: Data) {
+    private func write(_ bytes: Data, relayAudioFrames: Int = 0) {
         sessionRecordsOut += 1
         lastSentAt = Date()
         outBuffer.append(bytes)
+        relayAudioFramesInBuffer += relayAudioFrames
         flush()
     }
 
@@ -636,9 +646,14 @@ public final class TetherLink: NSObject {
         } else if transport == "relay", let socket = relaySocket, !outBuffer.isEmpty {
             let bytes = outBuffer
             outBuffer = Data()
+            let audioFrames = relayAudioFramesInBuffer
+            relayAudioFramesInBuffer = 0
+            let audioSendID = relayAudioBacklog.handedToSocket(
+                frameCount: audioFrames,
+                at: Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000))
             relaySendsInFlight += 1
             audioBacklog = relaySendsInFlight * 2
-            sendRelayBinary(bytes, to: socket, generation: relaySocketGeneration)
+            sendRelayBinary(bytes, to: socket, generation: relaySocketGeneration, audioSendID: audioSendID)
         } else if let p = peripheral, let rx = rxChar {
             let chunk = max(20, p.maximumWriteValueLength(for: .withoutResponse))
             while !outBuffer.isEmpty && p.canSendWriteWithoutResponse {
@@ -885,6 +900,8 @@ public final class TetherLink: NSObject {
         relaySocket = socket
         setRelaySocketOpen(false)
         relaySendsInFlight = 0
+        relayAudioBacklog.reset()
+        relayAudioFramesInBuffer = 0
         audioBacklog = 0
         state = .searching
         if relayAppIsActive { startRelayForegroundTimer() }
@@ -939,12 +956,14 @@ public final class TetherLink: NSObject {
         }
     }
 
-    private func sendRelayBinary(_ bytes: Data, to socket: URLSessionWebSocketTask, generation: UInt64) {
+    private func sendRelayBinary(_ bytes: Data, to socket: URLSessionWebSocketTask, generation: UInt64,
+                                 audioSendID: UInt64?) {
         socket.send(.data(bytes)) { [weak self] error in
             guard let self else { return }
             self.queue.async { [weak self] in
                 guard let self, self.isCurrentRelaySocket(socket, generation: generation) else { return }
                 self.relaySendsInFlight = max(0, self.relaySendsInFlight - 1)
+                if let audioSendID { self.relayAudioBacklog.sendCompleted(audioSendID) }
                 self.audioBacklog = self.relaySendsInFlight * 2
                 if let error {
                     self.relaySocketEnded(socket, generation: generation,
@@ -969,6 +988,8 @@ public final class TetherLink: NSObject {
         relaySocketGeneration &+= 1
         setRelaySocketOpen(false)
         relaySendsInFlight = 0
+        relayAudioBacklog.reset()
+        relayAudioFramesInBuffer = 0
         audioBacklog = 0
         oldSocket?.cancel(with: .goingAway, reason: nil)
     }
@@ -995,6 +1016,8 @@ public final class TetherLink: NSObject {
         relaySocketGeneration &+= 1
         setRelaySocketOpen(false)
         relaySendsInFlight = 0
+        relayAudioBacklog.reset()
+        relayAudioFramesInBuffer = 0
         audioBacklog = 0
         socket.cancel(with: .goingAway, reason: nil)
         resetSession(reason: reason)

@@ -10,6 +10,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RtcAudioPathTest {
+    @Test fun offerForExistingAttemptIsTreatedAsIceRestart() {
+        assertEquals(RtcOfferDisposition.ICE_RESTART, rtcOfferDisposition("attempt-1", "attempt-1"))
+        assertEquals(RtcOfferDisposition.NEW_ATTEMPT, rtcOfferDisposition("attempt-1", "attempt-2"))
+        assertEquals(RtcOfferDisposition.NEW_ATTEMPT, rtcOfferDisposition(null, "attempt-1"))
+    }
+    @Test fun reconnectsCountOnlyFullAttemptsAfterFailure() {
+        val tracker = RtcReconnectTracker()
+
+        assertFalse(tracker.startedAfterFailure())
+        tracker.attemptFailed()
+        assertTrue(tracker.startedAfterFailure())
+        assertFalse(tracker.startedAfterFailure())
+
+        tracker.attemptFailed()
+        tracker.reset()
+        assertFalse(tracker.startedAfterFailure())
+    }
+
+    @Test fun disconnectedIceWaitsTwoSecondsForTheSameAttemptRestartBeforeFailing() {
+        val grace = RtcIceDisconnectGrace()
+        grace.disconnected(100L)
+
+        assertEquals(RtcOfferDisposition.ICE_RESTART, rtcOfferDisposition("attempt-1", "attempt-1"))
+        assertFalse(grace.shouldFail(2_099L))
+        assertTrue(grace.shouldFail(2_100L))
+    }
+
+    @Test fun restoredIceCancelsTheDisconnectFailureDeadline() {
+        val grace = RtcIceDisconnectGrace()
+        grace.disconnected(100L)
+        grace.reconnected()
+
+        assertFalse(grace.shouldFail(10_000L))
+    }
+
+
     @Test fun sendsWheneverRtcChannelIsOpenEvenWhenHealthExpires() {
         val health = RtcHealth()
         val router = RtcAudioRouter(health)

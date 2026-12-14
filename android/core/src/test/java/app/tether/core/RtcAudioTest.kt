@@ -115,13 +115,13 @@ class RtcAudioTest {
         assertEquals(100L, health.unhealthyFor(1000))
     }
 
-    @Test fun retryDelayFollowsCappedExponentialSchedule() {
-        assertEquals(2_000L, RtcRetry.delay(-1))
-        assertEquals(2_000L, RtcRetry.delay(0))
-        assertEquals(4_000L, RtcRetry.delay(1))
-        assertEquals(8_000L, RtcRetry.delay(2))
-        assertEquals(15_000L, RtcRetry.delay(3))
-        assertEquals(15_000L, RtcRetry.delay(20))
+    @Test fun retryDelayFollowsFastCappedExponentialSchedule() {
+        assertEquals(500L, RtcRetry.delay(-1))
+        assertEquals(500L, RtcRetry.delay(0))
+        assertEquals(1_000L, RtcRetry.delay(1))
+        assertEquals(2_000L, RtcRetry.delay(2))
+        assertEquals(4_000L, RtcRetry.delay(3))
+        assertEquals(4_000L, RtcRetry.delay(20))
     }
 
     @Test fun signalIdsAreAsciiTokenSafeAndAtMost32Characters() {

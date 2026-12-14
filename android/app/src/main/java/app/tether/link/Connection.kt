@@ -47,8 +47,10 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
     private var rtcCipherValue: RtcAudioCipher? = null
     private val relayAudioTxCount = AtomicLong()
     private val relayAudioRxCount = AtomicLong()
+    @Volatile private var relayAudioDroppedAtStart = transport.audioDroppedForBacklog
     val relayAudioTx: Long get() = relayAudioTxCount.get()
     val relayAudioRx: Long get() = relayAudioRxCount.get()
+    val relayAudioDroppedBacklog: Long get() = maxOf(0L, transport.audioDroppedForBacklog - relayAudioDroppedAtStart)
 
     /** Returns the RTC cipher shared by every PeerConnection in this link session. */
     fun rtcAudioCipher(): RtcAudioCipher? = synchronized(this) {
@@ -69,6 +71,7 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
     fun resetAudioPathStats() {
         relayAudioTxCount.set(0)
         relayAudioRxCount.set(0)
+        relayAudioDroppedAtStart = transport.audioDroppedForBacklog
     }
 
     /** Normal lane (sync pages, status…) and priority lane (handshake, call events, audio). */
@@ -157,7 +160,11 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
                 if (it.raw != null) { transport.write(it.raw.encoded()); noteTx(); continue }
                 if (it.audio && SystemClock.elapsedRealtime() - it.at > 60) { audioDelay.droppedLate(); continue }
                 val s = session ?: continue
-                transport.write(s.seal(it.channel, it.payload).encoded())
+                val written = transport.write(s.seal(it.channel, it.payload).encoded(), it.audio)
+                if (!written) {
+                    audioDelay.droppedOverflow()
+                    continue
+                }
                 noteTx()
                 // Start the pause after the call state goes out, even if a slow record held up the ring.
                 if (it.pauseBulkAfter) bulkPausedUntil = SystemClock.elapsedRealtime() + CALL_SETUP_BULK_PAUSE_MS
