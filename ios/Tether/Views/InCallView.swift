@@ -26,27 +26,23 @@ struct InCallView: View {
         if let call = model.callScreen ?? lastCall {
             ZStack {
                 background(call)
+                // iOS 26 Phone layout: who and how long at the top, every control in two glass rows at the bottom
+                // (End in the middle of the lower row), the middle left to the caller's poster.
                 VStack(spacing: 0) {
                     topBar(call)
                         .padding(.top, 6)
                     header(call)
-                        .padding(.top, 28)
-                    Spacer()
-                    if call.state == "ended" {
-                        EmptyView()
-                    } else if keypad {
+                        .padding(.top, 20)
+                    Spacer(minLength: 16)
+                    if keypad && call.state != "ended" && call.state != "ringing" {
                         KeypadPad(typed: $typed) { d in model.calls.dtmf(call.uuid, d) }
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                    } else if call.state == "ringing" {
-                        EmptyView()   // Decline / Accept sit at the bottom, where End is during the call
-                    } else {
-                        controls(call)
+                            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
+                            .padding(.bottom, 26)
                     }
-                    Spacer()
-                    bottomRow(call)
-                        .padding(.bottom, 48)
+                    bottomControls(call)
+                        .padding(.bottom, 40)
                 }
-                .padding(.horizontal, 32)
+                .padding(.horizontal, 28)
             }
             .foregroundStyle(.white)
             .preferredColorScheme(.dark)
@@ -54,7 +50,8 @@ struct InCallView: View {
             .gesture(DragGesture(minimumDistance: 30).onEnded { g in
                 if g.translation.height > 120 && abs(g.translation.width) < g.translation.height { hide() }
             })
-            .animation(.easeInOut(duration: 0.2), value: keypad)
+            .animation(.snappy(duration: 0.28), value: keypad)
+            .animation(.smooth(duration: 0.3), value: call.state)
             .onChangeCompat(of: call.uuid) { _ in keypad = false; typed = "" }
         }
     }
@@ -65,14 +62,17 @@ struct InCallView: View {
             if let img = photo(call) {
                 // Like a contact poster: the caller's photo fills the screen, softened so the controls stay readable.
                 GeometryReader { geo in
+                    // Blurred well past recognition, like the Phone app's photo background: colour, not a smudged face.
                     Image(uiImage: img).resizable().scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height).clipped()
-                        .blur(radius: 28, opaque: true)
+                        .blur(radius: 70, opaque: true)
+                        .saturation(1.25)
                 }
-                LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.35), .black.opacity(0.8)],
+                               startPoint: .top, endPoint: .bottom)
             } else {
-                LinearGradient(colors: [Color(red: 0.05, green: 0.22, blue: 0.21), .black], startPoint: .top, endPoint: .bottom)   // theme: ok, the accent darkened to black behind the call
-                    .opacity(0.9)
+                // Like the Phone app without a poster: a neutral dark grey falling to black.
+                LinearGradient(colors: [Color(white: 0.24), Color(white: 0.10), .black], startPoint: .top, endPoint: .bottom)   // theme: ok, the call screen is always dark
             }
         }
         .ignoresSafeArea()
@@ -110,7 +110,7 @@ struct InCallView: View {
     private func header(_ call: CallScreen) -> some View {
         VStack(spacing: 8) {
             if !keypad || call.state == "ended" {
-                Avatar(name: displayName(call), photo: model.photo(for: call.number), size: 112, style: .monogram)
+                Avatar(name: displayName(call), photo: model.photo(for: call.number), size: 88, style: .monogram)
                     .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
                     .padding(.top, 4).padding(.bottom, 6)
             }
@@ -119,7 +119,7 @@ struct InCallView: View {
                     .environment(\.layoutDirection, .leftToRight)
             } else {
                 Text(displayName(call))
-                    .font(.system(size: 34, weight: .regular))
+                    .font(.system(size: 32, weight: .regular))
                     .lineLimit(1).minimumScaleFactor(0.5)
             }
             CallStatusText(call: call)
@@ -170,7 +170,9 @@ struct InCallView: View {
     }
 
     private func controls(_ call: CallScreen) -> some View {
-        Grid(horizontalSpacing: 26, verticalSpacing: 26) {
+        GlassEffectContainer(spacing: 20) {
+        Grid(horizontalSpacing: 28, verticalSpacing: 20) {
+            if !keypad {
             GridRow {
                 if call.routes.contains(where: { !$0.kind.isBuiltIn }) {
                     AudioRouteMenu(call: call) { model.calls.selectRoute($0) }
@@ -190,19 +192,32 @@ struct InCallView: View {
                 }
                 .accessibilityIdentifier("incall.mute")
             }
+            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
+            }
+            // Lower row, as in the Phone app: End in the middle. With the keypad open, Hide takes Keypad's place.
             GridRow {
-                HStack(spacing: 26) {
-                    Spacer(minLength: 0)
-                    RoundControl(icon: "circle.grid.3x3.fill", label: "Keypad", on: false) { keypad = true }
-                        .accessibilityIdentifier("incall.keypad")
+                if keypad {
+                    labelled(Color.clear.frame(width: 78, height: 78), " ")
+                } else {
                     RoundControl(icon: "person.crop.circle", label: "Contacts", on: false) {
                         model.showCallScreen = false; model.callScreenDismissed = true; Router.shared.tab = .contacts
                     }
                     .accessibilityIdentifier("incall.contacts")
-                    Spacer(minLength: 0)
                 }
-                .gridCellColumns(3)
+                endButton(call)
+                if keypad {
+                    Button { keypad = false } label: {
+                        labelled(Text("Hide").font(.system(size: 17, weight: .medium)).frame(width: 78, height: 78)
+                            .contentShape(Circle()), " ")
+                    }
+                    .buttonStyle(PressScale())
+                    .accessibilityIdentifier("incall.keypad.hide")
+                } else {
+                    RoundControl(icon: "circle.grid.3x3.fill", label: "Keypad", on: false) { keypad = true }
+                        .accessibilityIdentifier("incall.keypad")
+                }
             }
+        }
         }
         // Keep the retired control addressable for the existing UI assertion without drawing it.
         .overlay(alignment: .topLeading) {
@@ -231,26 +246,30 @@ struct InCallView: View {
         .padding(.horizontal, 12)
     }
 
-    @ViewBuilder private func bottomRow(_ call: CallScreen) -> some View {
+    /// What sits at the bottom: Decline/Accept while ringing, End alone during a busy or failure tone (it stops the
+    /// tone at once), nothing once the call is over (the screen is closing), otherwise the two rows of controls.
+    @ViewBuilder private func bottomControls(_ call: CallScreen) -> some View {
         if call.state == "ringing" {
             incomingControls(call)
-        } else if call.state == "ended" && call.endTone == nil {
-            EmptyView()
+        } else if call.state == "ended" {
+            if call.endTone != nil { endButton(call) } else { Color.clear.frame(height: 102) }
         } else {
-            ZStack {
-                // During a busy / failure tone End stays: it stops the tone at once.
-                CallButton(color: .red, icon: "phone.down.fill") { model.calls.end(call.uuid) }
-                    .accessibilityIdentifier("incall.end")
-                    .disabled(call.state == "ended" && call.endTone == nil)
-                    .opacity(call.state == "ended" && call.endTone == nil ? 0.5 : 1)
-                if keypad {
-                    HStack {
-                        Spacer()
-                        Button("Hide") { keypad = false }.font(.system(size: 17)).padding(.trailing, 8)
-                            .accessibilityIdentifier("incall.keypad.hide")
-                    }
-                }
-            }
+            controls(call)
+        }
+    }
+
+    private func endButton(_ call: CallScreen) -> some View {
+        labelled(
+            CallButton(color: .red, icon: "phone.down.fill") { model.calls.end(call.uuid) }
+                .accessibilityIdentifier("incall.end"),
+            String(localized: "End"))
+    }
+
+    /// A 78 pt control with its caption under it, so every cell of a row lines up whatever it holds.
+    private func labelled<V: View>(_ control: V, _ caption: String) -> some View {
+        VStack(spacing: 8) {
+            control
+            Text(verbatim: caption).font(.system(size: 13, weight: .medium))
         }
     }
 }
