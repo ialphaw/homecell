@@ -51,6 +51,24 @@ final class ScreenTourUITests: TetherUITestCase {
         softTap(element("contact.2")); sleep(1); shot("contact-detail")
     }
 
+    /// The call bar above the tabs: full width, then compact beside the minimized tab bar (scrolled), during a call
+    /// and while an incoming call rings.
+    func test04bCallBar() {
+        for (name, extra) in [("call-bar", ["-TetherDemoBanner"]), ("call-bar-ringing", ["-TetherDemoBanner", "-TetherDemoRinging"])] {
+            // Animations on: the tab bar only minimizes (and the bar goes compact) with them.
+            launch(["-TetherDemoCall", "-TetherDemoRecents"] + extra, animated: true)
+            softTap(element("incall.hide"))   // coming into the app during a call opens the call screen, like Phone
+            soft(element("call.return"), 15); sleep(1); shot(name)
+            // The Link tab is long enough to scroll: scrolling down minimizes the tab bar and the bar goes compact.
+            softTap(app.tabBars.buttons["Link"]); sleep(1)
+            for _ in 0..<2 {   // slow finger drags, like a real scroll (fast flicks don't minimize the tab bar)
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+            }
+            sleep(2); shot(name + "-compact")
+        }
+    }
+
     func test04Calls() {
         launch(["-TetherDemoCall"]); soft(element("incall.end"), 15); sleep(1); shot("call-active")
         softTap(element("incall.keypad")); sleep(1); shot("call-keypad")

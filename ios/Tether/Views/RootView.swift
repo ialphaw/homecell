@@ -125,6 +125,8 @@ private struct TabViewBottomAccessoryModifier: ViewModifier {
             content.overlay(alignment: .bottom) {
                 if isEnabled {
                     CallBottomAccessory()
+                        .padding(.vertical, 8)
+                        .glassEffect(.regular, in: .capsule)
                         .padding(.horizontal, 12)
                         .padding(.bottom, 76)
                 }
@@ -266,35 +268,39 @@ private struct ToastStack: View {
     }
 }
 
+/// The call above the tab bar, laid out like the system's own accessories (Music's mini player): one row, plain glyph
+/// buttons on the accessory's glass (no glass on glass), and a compact form when the tab bar minimizes beside it.
+/// A second call (or a call on another device) is summarized as "+N" instead of stacking rows the accessory can't fit.
 private struct CallBottomAccessory: View {
     @Environment(\.appModel) private var model
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    private var compact: Bool { placement == .inline }
 
     var body: some View {
-        VStack(spacing: 6) {
-            if let call = model.callScreen {
-                callAccessory(call)
-            }
-            ForEach(model.remoteCalls, id: \.cid) { call in
-                remoteCallAccessory(call)
-            }
+        if let call = model.callScreen {
+            callRow(call, extra: model.remoteCalls.count)
+        } else if let remote = model.remoteCalls.first {
+            remoteRow(remote, extra: model.remoteCalls.count - 1)
         }
     }
 
-    private func callAccessory(_ call: CallScreen) -> some View {
-        HStack(spacing: 8) {
+    private func callRow(_ call: CallScreen, extra: Int) -> some View {
+        HStack(spacing: compact ? 8 : 12) {
             Button {
                 model.callScreenDismissed = false
                 model.showCallScreen = true
             } label: {
-                HStack(spacing: 9) {
-                    Avatar(name: displayName(call), photo: model.photo(for: call.number), size: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(displayName(call))
-                            .font(.subheadline.weight(.semibold))
+                HStack(spacing: compact ? 8 : 10) {
+                    Avatar(name: displayName(call), photo: model.photo(for: call.number), size: compact ? 24 : 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(displayName(call) + (extra > 0 ? "  +\(extra)" : ""))
+                            .font(compact ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
                             .lineLimit(1)
                         CallStatusText(call: call)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(call.state == "ringing" ? Color.green : Color.secondary)
+                            .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -303,53 +309,92 @@ private struct CallBottomAccessory: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("call.return")
 
-            Button {
-                model.calls.setMuted(call.uuid, !call.muted)
-            } label: {
-                Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill")
-                    .frame(width: 44, height: 44)
+            if call.state == "ringing" && call.incoming {
+                glyphButton("phone.down.fill", fill: .red, label: "Decline", id: "call.accessory.decline") {
+                    model.calls.end(call.uuid)
+                }
+                glyphButton("phone.fill", fill: .green, label: "Answer", id: "call.accessory.answer") {
+                    model.calls.answer(call.uuid)
+                }
+            } else {
+                if !compact && call.state != "ended" {
+                    Button {
+                        model.calls.setMuted(call.uuid, !call.muted)
+                    } label: {
+                        Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill")
+                            .font(.title3)
+                            .foregroundStyle(call.muted ? Color.orange : Color.primary)
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Mute"))
+                    .accessibilityValue(call.muted ? Text("On") : Text("Off"))
+                    .accessibilityIdentifier("call.accessory.mute")
+                }
+                glyphButton("phone.down.fill", fill: .red, label: "End call", id: "call.accessory.end") {
+                    model.calls.end(call.uuid)
+                }
             }
-            .buttonStyle(.glass)
-            .tint(call.muted ? .orange : .primary)
-            .accessibilityLabel(Text("Mute"))
-            .accessibilityValue(call.muted ? Text("On") : Text("Off"))
-            .accessibilityIdentifier("call.accessory.mute")
-
-            Button {
-                model.calls.end(call.uuid)
-            } label: {
-                Image(systemName: "phone.down.fill")
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(.red)
-            .accessibilityLabel(Text("End call"))
-            .accessibilityIdentifier("call.accessory.end")
         }
+        .padding(.horizontal, compact ? 10 : 14)
+        .animation(.smooth, value: compact)
     }
 
-    private func remoteCallAccessory(_ call: CallInfo) -> some View {
-        HStack(spacing: 10) {
-            Avatar(name: model.displayName(call.num), photo: model.photo(for: call.num), size: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.displayName(call.num))
-                    .font(.subheadline.weight(.semibold))
+    private func remoteRow(_ call: CallInfo, extra: Int) -> some View {
+        HStack(spacing: compact ? 8 : 12) {
+            Avatar(name: model.displayName(call.num), photo: model.photo(for: call.num), size: compact ? 24 : 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.displayName(call.num) + (extra > 0 ? "  +\(extra)" : ""))
+                    .font(compact ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
                     .lineLimit(1)
-                Text("On \(call.at ?? String(localized: "another device"))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if !compact {
+                    Text("On \(call.at ?? String(localized: "another device"))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 model.calls.take(call.cid)
             } label: {
-                Text("Move here")
-                    .font(.footnote.weight(.semibold))
+                if compact {
+                    Image(systemName: "arrow.down.right.circle.fill")
+                        .font(.title3)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                } else {
+                    Text("Move here")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(Color.accentColor.opacity(0.15), in: .capsule)
+                }
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.accentColor)
+            .accessibilityLabel(Text("Move here"))
             .accessibilityIdentifier("remote.call.move.\(call.cid)")
         }
+        .padding(.horizontal, compact ? 10 : 14)
+    }
+
+    /// A small filled circle with a white glyph: sized to sit inside the accessory capsule, never over its edge.
+    private func glyphButton(_ symbol: String, fill: Color, label: LocalizedStringKey, id: String,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: compact ? 13 : 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: compact ? 28 : 34, height: compact ? 28 : 34)
+                .background(fill, in: .circle)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+        .accessibilityIdentifier(id)
     }
 
     private func displayName(_ call: CallScreen) -> String {
