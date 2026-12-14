@@ -24,6 +24,16 @@ final class CallScreenUITests: TetherUITestCase {
         wait(app.tabBars.firstMatch, "the app is not back after the call")
     }
 
+    /// "Call ended" is a small capsule around its text, not a bar across the screen.
+    func testCallEndedNoticeHugsItsText() {
+        launch(["-TetherDemoCall"])
+        tap(element("incall.end"))
+        let toast = wait(element("toast.notice"), "no Call ended notice")
+        captureScreenshot("call-ended-notice")
+        XCTAssertLessThan(toast.frame.width, app.frame.width * 0.6, "the notice spans the screen: \(toast.frame)")
+        XCTAssertEqual(toast.frame.midX, app.frame.midX, accuracy: 2, "the notice is not centred")
+    }
+
     func testDialingCallHoldIsOff() {
         launch(["-TetherDemoCall", "-TetherDemoDialing"])
         wait(element("incall.end"))

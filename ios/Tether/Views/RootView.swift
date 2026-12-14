@@ -55,7 +55,8 @@ struct RootView: View {
         .overlay(alignment: .bottom) {
             if model.lastError != nil || model.notice != nil {
                 ToastStack()
-                    .padding(.horizontal, 16)
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 40)
                     .padding(.bottom, hasBottomAccessory ? 122 : 76)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -259,7 +260,7 @@ private struct ToastStack: View {
                     Text(error)
                         .font(.footnote)
                         .multilineTextAlignment(.center)
-                        .frame(maxWidth: 420)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .foregroundStyle(.primary)
@@ -269,11 +270,12 @@ private struct ToastStack: View {
                 .accessibilityIdentifier("toast.error")
             }
             if let notice = model.notice {
+                // Sized to its text, like iOS's own small notices; a long one wraps instead of filling the width.
                 Label(notice, systemImage: "checkmark.circle.fill")
                     .font(.footnote.weight(.semibold))
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
-                    .padding(.horizontal, 14)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .foregroundStyle(.primary)
                     .glassEffect(.regular, in: .capsule)
