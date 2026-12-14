@@ -4,7 +4,10 @@ import org.json.JSONObject
 
 /** Builds Bark notification payloads and their relay wire frames. */
 object RelayPush {
-    /** The Bark call-ring JSON: says only that a call is ringing (no name, no number), plus the SIM on two-SIM phones. */
+    /**
+     * The Bark call-ring JSON: says only that a call is ringing (no name, no number), plus the SIM on two-SIM phones.
+     * `call=1` is Bark's call mode: the ringtone repeats for about 30 s, even on a locked phone.
+     */
     fun ring(simLabel: String?, cid: String): String = JSONObject()
         .put("title", TITLE)
         .put("body", if (simLabel == null) "Incoming call" else "Incoming call · $simLabel")
@@ -13,6 +16,7 @@ object RelayPush {
         .put("url", "tether://call?cid=${percentEncode(cid)}")
         .put("group", "calls")
         .put("isArchive", "0")
+        .put("call", "1")
         .toString()
 
     /** Creates an unencrypted relay frame that deletes a previously sent call notification. */
@@ -114,7 +118,7 @@ internal fun interface RelayCallPushScheduler {
     fun schedule(delayMs: Long, task: () -> Unit): RelayCallPushCancellation
 }
 
-/** Schedules up to six short Bark alerts and clears every alert Bark confirms after the call ends. */
+/** Sends a ringing Bark alert, repeats it once Bark's 30 s call ring runs out, and clears every confirmed alert when the call ends. */
 internal class RelayCallPushTracker(
     private val scheduler: RelayCallPushScheduler,
     private val onFailure: (Throwable) -> Unit = { throw it },
@@ -238,8 +242,8 @@ internal class RelayCallPushTracker(
     }
 
     internal companion object {
-        const val MAX_PUSHES = 15
-        const val REPEAT_INTERVAL_MS = 2_000L
+        const val MAX_PUSHES = 2
+        const val REPEAT_INTERVAL_MS = 30_000L
 
         fun notificationId(cid: String, number: Int): String = "call-$cid-$number"
     }

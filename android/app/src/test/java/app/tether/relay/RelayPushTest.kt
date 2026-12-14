@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RelayPushTest {
-    @Test fun callRingUsesCallDeepLinkWithoutCallerIdentityOrCallMode() {
+    @Test fun callRingUsesCallModeAndDeepLinkWithoutCallerIdentity() {
         val cid = "call/+ 7"
         val ring = JSONObject(RelayPush.ring(null, cid))
         assertEquals("Cellular", ring.getString("title"))
@@ -18,7 +18,7 @@ class RelayPushTest {
         assertEquals("calls", ring.getString("group"))
         assertEquals("0", ring.getString("isArchive"))
         assertEquals("tether://call?cid=call%2F%2B%207", ring.getString("url"))
-        assertFalse(ring.has("call"))
+        assertEquals("1", ring.getString("call"))
         assertFalse(ring.toString().contains("+98"))
         assertEquals("Incoming call · SIM 2", JSONObject(RelayPush.ring("SIM 2", cid)).getString("body"))
     }
@@ -79,7 +79,7 @@ class RelayPushTest {
         assertEquals("0123", RelayPush.oneTimeCode("٠١٢٣"))
     }
 
-    @Test fun sendsSixCallAlertsFiveSecondsApartWithDistinctIds() {
+    @Test fun repeatsTheCallRingWhenBarksRingRunsOutWithDistinctIds() {
         val scheduler = FakeRelayCallPushScheduler()
         val calls = RelayCallPushTracker(scheduler)
         val times = mutableListOf<Long>()
