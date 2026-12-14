@@ -293,17 +293,23 @@ final class CallAudio: @unchecked Sendable {
     /// Our ringback should sound now (the far end rings, or the fallback, and nothing audible from the far end yet).
     var ringbackAudible: Bool { let now = Self.ringClockNow(); return flags { ringGate.plays(now: now) } }
 
-    static func configureSession() {
+    /// `speaker`: the loudspeaker as the session's default output (.defaultToSpeaker). iOS's own call controls (the
+    /// Dynamic Island, the Lock Screen) show the speaker from this option, not from overrideOutputAudioPort alone.
+    /// nil keeps the current choice (a re-configuration mid-call must not drop the speaker).
+    static func configureSession(speaker: Bool? = nil) {
         let s = AVAudioSession.sharedInstance()
-        // Hands-free (HFP) Bluetooth and car kits for calls; A2DP has no microphone. No .defaultToSpeaker: the
-        // receiver is the default and the speaker is an override the user picks.
+        // Hands-free (HFP) Bluetooth and car kits for calls; A2DP has no microphone. The receiver is the default;
+        // .defaultToSpeaker only while the user has picked the speaker.
         // .allowBluetoothHFP is the iOS 26 SDK's name for .allowBluetooth (same value); older Xcodes only know the old one.
         #if compiler(>=6.2)
         let handsFree: AVAudioSession.CategoryOptions = .allowBluetoothHFP
         #else
         let handsFree: AVAudioSession.CategoryOptions = .allowBluetooth
         #endif
-        do { try s.setCategory(.playAndRecord, mode: .voiceChat, options: [handsFree]) }
+        let speaker = speaker ?? s.categoryOptions.contains(.defaultToSpeaker)
+        let options: AVAudioSession.CategoryOptions = speaker ? [handsFree, .defaultToSpeaker] : [handsFree]
+        guard s.category != .playAndRecord || s.mode != .voiceChat || s.categoryOptions != options else { return }
+        do { try s.setCategory(.playAndRecord, mode: .voiceChat, options: options) }
         catch { NSLog("[audio] category: %@", "\(error)") }
         try? s.setPreferredSampleRate(16000)
         try? s.setPreferredIOBufferDuration(0.01) // 10 ms I/O buffer

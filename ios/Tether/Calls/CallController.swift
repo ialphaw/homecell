@@ -240,6 +240,7 @@ final class CallController: NSObject {
         routeQueue.async {
             do {
                 if plan.preferredInputUID != nil && port == nil { NSLog("[calls] route %@ no longer available", id) }
+                CallAudio.configureSession(speaker: plan.speakerOverride)
                 if !plan.speakerOverride { try s.overrideOutputAudioPort(.none) }
                 try s.setPreferredInput(port)
                 if plan.speakerOverride { try s.overrideOutputAudioPort(.speaker) }
@@ -784,7 +785,7 @@ extension CallController {
     }
 
     func performStart(_ uuid: UUID, number: String) {
-        CallAudio.configureSession()
+        CallAudio.configureSession(speaker: speakerWanted)   // a new call starts on the receiver unless picked
         Microphone.checkForCall(mirrored.contains(uuid) ? "call shown here" : "outgoing call")
         if mirrored.remove(uuid) == nil {
             pendingOutgoing = uuid
@@ -797,7 +798,7 @@ extension CallController {
 
     func performAnswer(_ uuid: UUID) {
         answeredHere.insert(uuid)
-        CallAudio.configureSession()
+        CallAudio.configureSession(speaker: speakerWanted)
         Microphone.checkForCall("answer")
         if mirrored.remove(uuid) == nil, let cid = cids[uuid] {
             LinkJournal.shared.add("answer from this iPhone (\(cid))")
