@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/homecell-icon.svg" alt="Homecell icon" width="128" height="128"></p>
+
 <h1 align="center">Homecell</h1>
 
 <p align="center"><b>Leave the SIM at home. Take the calls with you.</b><br>
