@@ -559,9 +559,20 @@ final class CallController: NSObject {
         }
     }
 
-    /// After a reconnect: end CallKit calls the Android phone no longer has.
+    /// A call ended on this iPhone that the Android phone may still have (the end was made while the link was down):
+    /// never shown again here.
+    func wasHungUpHere(_ cid: String) -> Bool { hungUp.contains(cid) }
+
+    /// After a reconnect: end CallKit calls the Android phone no longer has, and end there the calls hung up here while
+    /// the link was down (their end could not be sent).
     func reconcile(with list: [CallInfo]) {
         let live = Set(list.filter { !$0.isEnded }.map(\.cid))
+        hungUp.retain(live: live)
+        for c in list where !c.isEnded && hungUp.contains(c.cid) {
+            LinkJournal.shared.add("call \(c.cid) was hung up here while the link was down: ending it on the Android phone")
+            model.send(c.state == "ringing" ? MsgType.callReject : MsgType.callEnd, CallRef(cid: c.cid))
+            hungUp.hungUp(c.cid)   // re-armed: asked again if the Android phone still reports it 2 s from now
+        }
         for cid in remote.keys where !live.contains(cid) { remote[cid] = nil }
         for (cid, uuid) in uuids where !live.contains(cid) {
             reportEnded(uuid, .remoteEnded)
@@ -576,7 +587,9 @@ final class CallController: NSObject {
         for (_, uuid) in uuids { reportEnded(uuid, .failed) }
         uuids.removeAll(); cids.removeAll(); lastState.removeAll(); info.removeAll(); remote.removeAll()
         if let p = pendingOutgoing { reportEnded(p, .failed); pendingOutgoing = nil }
-        hungUp.reset(); answers.reset(); endedHere.removeAll(); answeredHere.removeAll(); startPerformed.removeAll(); mirrored.removeAll()
+        // Hang-ups stay: a call ended here while the link was down is ended on the Android phone once it is back, not
+        // shown again (reconcile).
+        answers.reset(); endedHere.removeAll(); answeredHere.removeAll(); startPerformed.removeAll(); mirrored.removeAll()
         reportedConnecting.removeAll(); reportedConnected.removeAll(); cancelledDialAt = nil; speakerWanted = false
         holdRequested.removeAll(); dialWatchdog?.cancel(); pendingNumber = ""; cancelledNumber = ""
         model.callScreen = nil
@@ -827,7 +840,9 @@ extension CallController {
         if followed == nil || followed == cids[uuid] { model.audio.ringbackStop() }
         if let cid = cids[uuid] {
             let ringing = lastState[cid] == "ringing"
-            if !model.endCallLocallyDuringLinkGrace(cid) {
+            if model.endCallLocallyDuringLinkGrace(cid) {
+                LinkJournal.shared.add("end of \(cid) while the link is down: sent when it is back")
+            } else {
                 model.send(ringing ? MsgType.callReject : MsgType.callEnd, CallRef(cid: cid))
             }
             hungUp.hungUp(cid)

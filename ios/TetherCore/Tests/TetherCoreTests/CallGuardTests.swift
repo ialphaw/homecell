@@ -18,8 +18,25 @@ final class CallGuardTests: XCTestCase {
         XCTAssertEqual(g.check(cid: "c1", ended: false, now: t.addingTimeInterval(3)), .drop)   // re-armed
         XCTAssertEqual(g.check(cid: "c1", ended: true, now: t.addingTimeInterval(4)), .pass)
         XCTAssertEqual(g.check(cid: "c1", ended: false, now: t.addingTimeInterval(4.5)), .drop, "a late state after the end")
-        XCTAssertEqual(g.check(cid: "c1", ended: false, now: t.addingTimeInterval(33)), .drop)
-        XCTAssertFalse(g.contains("c1"), "forgotten after 30 s")
+    }
+
+    /// 2026-12-15: a call hung up during a long link drop came back on reconnect, because the guard forgot it after 30 s.
+    func testAHangUpIsNeverForgottenWhileTheAndroidPhoneStillHasTheCall() {
+        var g = HangUpGuard()
+        let t = Date()
+        g.hungUp("c1", at: t)
+        XCTAssertEqual(g.check(cid: "c1", ended: false, now: t.addingTimeInterval(95)), .dropAndResend,
+                       "reported again 95 s later: ended there, not shown here")
+        XCTAssertEqual(g.check(cid: "c1", ended: false, now: t.addingTimeInterval(95.5)), .drop)
+        XCTAssertTrue(g.contains("c1"))
+    }
+
+    func testAHangUpIsForgottenOnceTheAndroidPhoneNoLongerHasTheCall() {
+        var g = HangUpGuard()
+        g.hungUp("c1"); g.hungUp("c2")
+        g.retain(live: ["c2"])
+        XCTAssertFalse(g.contains("c1"), "ended there")
+        XCTAssertTrue(g.contains("c2"), "still there: still to end")
     }
 
     /// 2026-12-06: the network took 5.2 s to confirm a hang-up; Android reverted the call to active after its 5 s wait,
@@ -33,7 +50,7 @@ final class CallGuardTests: XCTestCase {
         XCTAssertEqual(g.check(cid: "c1", ended: true, now: t.addingTimeInterval(5.4)), .pass)
     }
 
-    func testLinkDropResetsEverything() {
+    func testResetForgetsEverything() {
         var g = HangUpGuard()
         g.hungUp("c1"); g.reset()
         XCTAssertEqual(g.check(cid: "c1", ended: false), .pass)

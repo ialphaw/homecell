@@ -662,7 +662,9 @@ public struct AudioFrame: Equatable, Sendable {
 }
 
 /// What the iPhone does with a call state for a call it already hung up (the Android phone may still send states that
-/// were on their way): drop them, ask again if the Android phone still reports the call 2 s later, forget after an end.
+/// were on their way, or still have the call because the hang-up was made while the link was down): drop them, and ask
+/// again whenever the Android phone still reports the call 2 s or more after the last ask. A hung-up call is never shown
+/// again; the entry goes when the Android phone's call list no longer has it (`retain`).
 public struct HangUpGuard: Sendable {
     public enum Verdict: Equatable, Sendable { case pass, drop, dropAndResend }
     private var hungUp: [String: Date] = [:]
@@ -671,6 +673,8 @@ public struct HangUpGuard: Sendable {
     public mutating func hungUp(_ cid: String, at: Date = Date()) { hungUp[cid] = at }
     public mutating func reset() { hungUp.removeAll() }
     public func contains(_ cid: String) -> Bool { hungUp[cid] != nil }
+    /// After a reconnect: the calls the Android phone still has. A hang-up for any other call is done.
+    public mutating func retain(live: Set<String>) { hungUp = hungUp.filter { live.contains($0.key) } }
 
     public mutating func check(cid: String, ended: Bool, now: Date = Date()) -> Verdict {
         guard let t = hungUp[cid] else { return .pass }          // any other call, including every new one
@@ -678,9 +682,9 @@ public struct HangUpGuard: Sendable {
         // Android reverts the call to active after its 5 s wait and ends it a moment later; that revert came here as a
         // live call "elsewhere" after the call had ended on the iPhone (2026-12-06, a VoLTE hang-up took 5.2 s).
         if ended { return .pass }
-        let age = now.timeIntervalSince(t)
-        if age > 30 { hungUp[cid] = nil; return .drop }            // give up asking; never resurrect it
-        if age > 2 { hungUp[cid] = now; return .dropAndResend }
+        // Hung up while the link was down, the end could not be sent: however long the link took to come back, the call
+        // is ended there now, not shown again here (2026-12-15: a call ended during a long drop reopened on reconnect).
+        if now.timeIntervalSince(t) > 2 { hungUp[cid] = now; return .dropAndResend }
         return .drop
     }
 }

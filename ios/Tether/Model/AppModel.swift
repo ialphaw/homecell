@@ -1380,7 +1380,8 @@ final class AppModel {
                 let live = Set(l.calls.filter { !$0.isEnded }.map(\.cid))
                 activeCalls = activeCalls.filter { live.contains($0.key) }
                 extensionPort.inCall = !activeCalls.isEmpty
-                for c in l.calls { updateCall(c) }
+                // A call hung up here while the link was down is ended there by reconcile, not shown again.
+                for c in l.calls where c.isEnded || !calls.wasHungUpHere(c.cid) { updateCall(c) }
                 calls.reconcile(with: l.calls)
                 remoteCalls = calls.remote.values.sorted { $0.cid < $1.cid }
                 if activeCalls.isEmpty { rtcAudioPath.stop() }
@@ -1441,6 +1442,10 @@ final class AppModel {
     @ObservationIgnored private var incomingContacts: [Contact] = []
 
     private func updateCall(_ c: CallInfo) {
+        if !c.isEnded && calls.wasHungUpHere(c.cid) {
+            calls.handle(c)   // dropped; the end is asked for again if it is overdue. No call bar, no screen.
+            return
+        }
         if c.isEnded { activeCalls[c.cid] = nil } else { activeCalls[c.cid] = c }
         extensionPort.inCall = !activeCalls.isEmpty
         if activeCalls.isEmpty { rtcAudioPath.stop() }

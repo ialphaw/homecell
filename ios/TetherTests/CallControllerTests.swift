@@ -191,6 +191,35 @@ final class CallControllerTests: XCTestCase {
         XCTAssertFalse(m.calls.hasCalls)
     }
 
+    /// 2026-12-15: hung up during a weak-signal drop that outlasted the grace; on reconnect the Android phone still had
+    /// the call, and it reopened on the iPhone. It must be ended there instead, with nothing shown here.
+    func testCallHungUpDuringALongDropIsEndedOnReconnectNotShownAgain() async throws {
+        m.callLinkGraceDurationForTests = .milliseconds(20)
+        m.linkChanged(.connected(transport: "relay"))
+        feed(m, wire(MsgType.callState, call("active")))
+        m.linkChanged(.searching)
+        m.calls.end(try XCTUnwrap(m.callScreen?.uuid))
+        try await Task.sleep(for: .milliseconds(80))   // past the grace: the link counts as lost
+
+        var sent: [(String, String?)] = []
+        m.sentForTests = { type, body, _, _ in sent.append((type, (body as? CallRef)?.cid)) }
+        m.linkChanged(.connected(transport: "relay"))
+        feed(m, wire(MsgType.callList, CallList(calls: [call("active")])))
+
+        XCTAssertTrue(sent.contains { $0.0 == MsgType.callEnd && $0.1 == "c1" }, "ended on the Android phone")
+        XCTAssertTrue(m.activeCalls.isEmpty, "no call bar")
+        XCTAssertFalse(m.calls.hasCalls)
+        XCTAssertNil(m.callScreen, "no call screen")
+        XCTAssertFalse(m.showCallScreen)
+
+        feed(m, wire(MsgType.callState, call("active")))   // a late state on its way before the end landed
+        XCTAssertTrue(m.activeCalls.isEmpty)
+        XCTAssertNil(m.callScreen)
+
+        feed(m, wire(MsgType.callList, CallList(calls: [])))   // ended there: the next call with any id rings normally
+        XCTAssertFalse(m.calls.wasHungUpHere("c1"))
+    }
+
     func testRingingOnlyCallDoesNotReconnectOnLongRelaySilence() async {
         let reconnectAttempt = expectation(description: "ringing call must not reconnect the relay")
         reconnectAttempt.isInverted = true
