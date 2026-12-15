@@ -1,6 +1,5 @@
 // Tether relay: pairs one Android phone (role "phone") with one client (role "client") per room and forwards
 // Tether's end-to-end encrypted byte stream between them. It never sees plaintext.
-// Design: docs/superpowers/specs/2026-12-11-relay-transport-design.md
 import { DurableObject } from "cloudflare:workers";
 
 export interface Env {

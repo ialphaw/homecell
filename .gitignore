@@ -34,3 +34,6 @@ ios/Config/Local.xcconfig
 tools/local.env
 
 tools/private-patterns.txt
+
+# local agent working notes
+docs/superpowers/
