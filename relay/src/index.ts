@@ -203,6 +203,11 @@ export class Room extends DurableObject<Env> {
 
   private async replyPush(ws: WebSocket, m: Record<string, unknown>): Promise<void> {
     const result = await this.push(m);
+    // Metadata only (never the ciphertext): lets a missed notification be traced.
+    console.log(JSON.stringify({
+      ev: "push", del: m.delete === true, force: m.force === true,
+      sent: result.sent, status: result.status, reason: result.reason ?? null,
+    }));
     if (ws.readyState === WebSocket.READY_STATE_OPEN) send(ws, { t: "pushed", ...result });
   }
 
