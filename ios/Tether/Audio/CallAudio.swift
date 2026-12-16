@@ -195,6 +195,9 @@ final class CallAudio: @unchecked Sendable {
         var speechFrames = 0 }
     private var lastArrival: UInt64 = 0
     private var jitterSum = 0.0
+    /// The last few seconds of the downlink (lost frames, longest silence), published once a second for "Weak connection".
+    private var liveWindow = LiveAudioWindow()
+    private var livePumps = 0
     /// Debug (-TetherEcho): send every received frame straight back with the same sequence number instead of
     /// the microphone, so the Android phone can time the whole link round trip (its encode → BLE → our decode/encode → BLE → its decode).
     static let echoTest = ProcessInfo.processInfo.arguments.contains("-TetherEcho")
@@ -364,6 +367,7 @@ final class CallAudio: @unchecked Sendable {
     }
 
     @MainActor func stop() {
+        model.liveCallAudio = nil
         q.async {
             self.unobserveSessionRoute(); self.stopLocked(); self.coder = nil; self.remote = nil; self.ringbackStop(); self.muted = false; self.seq = 0
             self.endTone = nil
@@ -453,7 +457,7 @@ final class CallAudio: @unchecked Sendable {
         }
         captureAcc.removeAll()
         // `seq` keeps counting across engine restarts (route changes): the Android phone drops frames whose number goes back.
-        if !rebuild { lastArrival = 0; jitterSum = 0; stats = Stats() }
+        if !rebuild { lastArrival = 0; jitterSum = 0; stats = Stats(); liveWindow = LiveAudioWindow() }
         // Read the same way as in routeEvent (from the engine itself, #15): mixing the engine's and the session's
         // values made every route event look like a format change (other channel counts with voice processing).
         builtFormat = engineFormat()
@@ -643,11 +647,12 @@ final class CallAudio: @unchecked Sendable {
             guard running else { return }
         }
         var missing = 0
+        var lostNow = 0
         switch incomingSequenceWindow.observe(f.seq) {
         case .first:
             break
         case .advanced(let gap):
-            if gap > 1 { stats.lost += gap - 1; missing = min(gap - 1, 50) }
+            if gap > 1 { stats.lost += gap - 1; missing = min(gap - 1, 50); lostNow = gap - 1 }
         case .late:
             stats.rxDroppedLate += 1
             return
@@ -661,6 +666,7 @@ final class CallAudio: @unchecked Sendable {
         }
         lastArrival = now
         stats.frames += 1
+        liveWindow.frame(at: Int64(now / 1_000_000), lost: lostNow)
         if isRtc { stats.rtcFramesRx += 1 } else { stats.relayFramesRx += 1 }
         // Fill up to two missing frames before decoding this one. For a two-frame gap, conceal first to advance the
         // decoder, then use this packet's FEC for the final missing frame; for one, FEC is tried before concealment.
@@ -696,8 +702,16 @@ final class CallAudio: @unchecked Sendable {
         playout.push(pcm, at: now, missing: missing - filled)
     }
 
+    private func publishLive() {
+        let snap = liveWindow.snapshot(at: Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000))
+        DispatchQueue.main.async {
+            MainActor.assumeIsolatedCompat { if AppModel.shared.liveCallAudio != snap { AppModel.shared.liveCallAudio = snap } }
+        }
+    }
+
     private func drainCapture() {
         if Self.trace, running { pumps += 1; if pumps % 400 == 0 { traceLine() } }
+        if running { livePumps += 1; if livePumps % 200 == 0 { publishLive() } }   // the pump ticks every 5 ms: once a second
         guard running, let coder, let conv = captureConverter, let format = captureFormat, let mono = captureMono else { return }
         let n = captureRing.available
         guard n > 0, let buf = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: AVAudioFrameCount(n)) else { return }

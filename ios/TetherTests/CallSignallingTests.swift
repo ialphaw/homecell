@@ -202,6 +202,7 @@ final class CallSignallingTests: XCTestCase {
 
     /// Dialing sends call.dial; a refusal ends the call here and says why.
     func testDialRefused() {
+        linkUp(m)
         let uuid = UUID()
         m.callScreen = CallScreen(uuid: uuid, number: "+10000000005", name: nil, state: "dialing", incoming: false, sub: nil)
         m.calls.performStart(uuid, number: "+10000000005")
@@ -216,6 +217,7 @@ final class CallSignallingTests: XCTestCase {
 
     /// An accepted dial: the call the Android phone then reports takes over this call screen (same CallKit call).
     func testDialAcceptedBindsTheReportedCall() {
+        linkUp(m)
         let uuid = UUID()
         m.callScreen = CallScreen(uuid: uuid, number: "+10000000005", name: nil, state: "dialing", incoming: false, sub: nil)
         m.calls.performStart(uuid, number: "+10000000005")
@@ -228,6 +230,32 @@ final class CallSignallingTests: XCTestCase {
         XCTAssertEqual(sent.of(MsgType.callDial).count, 1)
         m.calls.performEnd(uuid)
         sent.last(MsgType.callEnd)!.body(is: #"{"cid":"c12"}"#)
+    }
+
+    /// A dial placed while the link is down is not lost: it says "Connecting…" and goes out once the link is up.
+    func testDialWhileLinkDownGoesOutWhenTheLinkIsUp() {
+        let uuid = UUID()
+        m.callScreen = CallScreen(uuid: uuid, number: "+10000000005", name: nil, state: "dialing", incoming: false, sub: nil)
+        m.calls.performStart(uuid, number: "+10000000005")
+        XCTAssertTrue(sent.of(MsgType.callDial).isEmpty)
+        XCTAssertTrue(m.dialWaitingForLink)
+        linkUp(m)
+        XCTAssertEqual(sent.of(MsgType.callDial).count, 1)
+        sent.last(MsgType.callDial)!.body(is: #"{"num":"+10000000005"}"#)
+        XCTAssertFalse(m.dialWaitingForLink)
+        m.calls.performEnd(uuid)
+    }
+
+    /// Hung up before the link came back: the dial never reaches the Android phone, and nothing is ended there.
+    func testDialHungUpWhileWaitingForTheLinkIsNeverSent() {
+        let uuid = UUID()
+        m.callScreen = CallScreen(uuid: uuid, number: "+10000000005", name: nil, state: "dialing", incoming: false, sub: nil)
+        m.calls.performStart(uuid, number: "+10000000005")
+        m.calls.performEnd(uuid)
+        XCTAssertFalse(m.dialWaitingForLink)
+        linkUp(m)
+        XCTAssertTrue(sent.of(MsgType.callDial).isEmpty)
+        XCTAssertTrue(sent.of(MsgType.callEnd).isEmpty)
     }
 
     // MARK: audio.start / audio.stop

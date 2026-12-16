@@ -122,7 +122,8 @@ struct InCallView: View {
                     .font(.system(size: 32, weight: .regular))
                     .lineLimit(1).minimumScaleFactor(0.5)
             }
-            CallStatusText(call: call, reconnecting: model.uiIsReconnecting, showsReconnectingSpinner: true)
+            CallStatusText(call: call, reconnecting: model.uiIsReconnecting, showsReconnectingSpinner: true,
+                           connecting: model.dialWaitingForLink)
                 .font(.system(size: call.state == "ended" ? 28 : 17,
                               weight: call.state == "ended" ? .semibold : .regular))
                 .opacity(call.state == "ended" ? 1 : 0.75)
@@ -286,22 +287,31 @@ struct CallStatusText: View {
     let call: CallScreen
     var reconnecting = false
     var showsReconnectingSpinner = false
+    /// A dial waiting for the link to the Android phone: "Connecting…" until it goes out.
+    var connecting = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            if reconnecting && call.state != "ended" {
+            if let busy = busyText {
                 HStack(spacing: 6) {
                     if showsReconnectingSpinner {
                         ProgressView().controlSize(.mini).tint(.white).accessibilityHidden(true)
                     }
-                    Text("Reconnecting…").monospacedDigit()
+                    Text(busy).monospacedDigit()
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("Reconnecting…"))
+                .accessibilityLabel(Text(busy))
             } else {
                 Text(status(at: ctx.date)).monospacedDigit()
             }
         }
+    }
+
+    /// Link trouble wins over the call's own status (except once it ended).
+    private var busyText: String? {
+        if reconnecting && call.state != "ended" { return String(localized: "Reconnecting…") }
+        if connecting && call.state == "dialing" { return String(localized: "Connecting…") }
+        return nil
     }
 
     private func status(at now: Date) -> String {

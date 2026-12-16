@@ -317,7 +317,7 @@ private struct CallBottomAccessory: View {
                         Text(displayName(call) + (extra > 0 ? "  +\(extra)" : ""))
                             .font(compact ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
                             .lineLimit(1)
-                        CallStatusText(call: call, reconnecting: model.uiIsReconnecting)
+                        CallStatusText(call: call, reconnecting: model.uiIsReconnecting, connecting: model.dialWaitingForLink)
                             .font(.caption)
                             .foregroundStyle(call.state == "ringing" ? Color.green : Color.secondary)
                             .lineLimit(1)

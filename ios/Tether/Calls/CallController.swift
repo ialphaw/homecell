@@ -4,6 +4,12 @@ import Foundation
 @_spi(TetherApp) import TetherCore
 import UIKit
 
+/// How long a dial waits for the link to the Android phone, and for the phone's answer once sent.
+enum DialLinkWait {
+    static let seconds = 20.0
+    static let replySeconds = 15.0
+}
+
 /// What the in-app call screen shows.
 struct CallScreen: Equatable {
     var uuid: UUID
@@ -66,6 +72,8 @@ final class CallController: NSObject {
     /// Holds we asked for ourselves (a hold done on the Android phone is mirrored into CallKit instead).
     private var holdRequested = Set<UUID>()
     private var dialWatchdog: Task<Void, Never>?
+    /// A dial placed while the link to the Android phone is down waits here for it (DialLinkWait.seconds), then fails.
+    private var linkWaitTask: Task<Void, Never>?
     /// A call the Android phone reported ended with a busy / failure tone: CallKit keeps it while the tone plays
     /// (CallEndTone.seconds), then it is reported ended. Ending it here, a new call or the link going stop it at once.
     private var toneCall: (uuid: UUID, task: Task<Void, Never>)?
@@ -592,6 +600,7 @@ final class CallController: NSObject {
         answers.reset(); endedHere.removeAll(); answeredHere.removeAll(); startPerformed.removeAll(); mirrored.removeAll()
         reportedConnecting.removeAll(); reportedConnected.removeAll(); cancelledDialAt = nil; speakerWanted = false
         holdRequested.removeAll(); dialWatchdog?.cancel(); pendingNumber = ""; cancelledNumber = ""
+        clearLinkWait()
         model.callScreen = nil
         model.showCallScreen = false
         model.audio.stop()
@@ -617,6 +626,7 @@ final class CallController: NSObject {
             reportEnded(p, .failed)
             pendingOutgoing = nil
             dialWatchdog?.cancel()
+            clearLinkWait()
             model.audio.ringbackStop()   // another call may still be live: its audio must not carry our ringback
             cleanup(p, flash: false)   // screen closed (no full-screen view left for the next ring); "Call failed" says it
         }
@@ -732,7 +742,7 @@ extension CallController: CXProviderDelegate {
             guard provider === self.provider else { return }
             if let t = self.toneCall { t.task.cancel(); self.toneCall = nil; self.model.audio.endTone = nil }
             self.uuids.removeAll(); self.cids.removeAll(); self.lastState.removeAll(); self.info.removeAll()
-            self.pendingOutgoing = nil; self.mirrored.removeAll(); self.answeredHere.removeAll()
+            self.pendingOutgoing = nil; self.clearLinkWait(); self.mirrored.removeAll(); self.answeredHere.removeAll()
             self.reportedConnecting.removeAll(); self.reportedConnected.removeAll(); self.startPerformed.removeAll()
             self.remote.removeAll(); self.hungUp.reset(); self.answers.reset(); self.endedHere.removeAll()
             self.audioSessionActive = false; self.speakerWanted = false
@@ -811,9 +821,52 @@ extension CallController {
             pendingOutgoing = uuid
             pendingNumber = number
             model.audio.ringbackDialed()   // silent until the Android phone says the far end rings (or the fallback)
-            model.send(MsgType.callDial, CallDial(num: number, sub: pendingSub), expectReply: true)
+            // A request sent while the link is down is dropped and never answered: wait for the link instead.
+            if model.linkState.isConnected { sendDial() } else { waitForLinkToDial() }
         }
         startPerformed.insert(uuid)
+    }
+
+    /// Sends the dial in flight. Without an answer (the link died with the request) it fails after
+    /// DialLinkWait.replySeconds instead of "calling…" for ever; the answer's dialAccepted takes over the watchdog.
+    private func sendDial() {
+        guard let p = pendingOutgoing else { return }
+        clearLinkWait()
+        LinkJournal.shared.add("dial: sent to the Android phone")
+        model.send(MsgType.callDial, CallDial(num: pendingNumber, sub: pendingSub), expectReply: true)
+        dialWatchdog?.cancel()
+        dialWatchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(DialLinkWait.replySeconds))
+            guard let self, !Task.isCancelled, self.pendingOutgoing == p else { return }
+            LinkJournal.shared.add("dial: no answer from the Android phone after \(Int(DialLinkWait.replySeconds)) s")
+            self.dialFailed("no answer")
+            self.model.lastError = String(localized: "Call failed")
+        }
+    }
+
+    /// The dial waits for the link ("Connecting…" on the call screen) and goes out as soon as it is up (linkUp).
+    private func waitForLinkToDial() {
+        guard let p = pendingOutgoing else { return }
+        model.dialWaitingForLink = true
+        LinkJournal.shared.add("dial: waiting for the link to the Android phone")
+        linkWaitTask?.cancel()
+        linkWaitTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(DialLinkWait.seconds))
+            guard let self, !Task.isCancelled, self.pendingOutgoing == p, self.model.dialWaitingForLink else { return }
+            LinkJournal.shared.add("dial: the Android phone did not connect within \(Int(DialLinkWait.seconds)) s")
+            self.dialFailed("not connected")
+            self.model.lastError = String(localized: "The Android phone is not connected.")
+        }
+    }
+
+    /// The link is up: a dial that waited for it goes out now.
+    func linkUp() {
+        if model.dialWaitingForLink && pendingOutgoing != nil { sendDial() }
+    }
+
+    private func clearLinkWait() {
+        linkWaitTask?.cancel(); linkWaitTask = nil
+        if model.dialWaitingForLink { model.dialWaitingForLink = false }
     }
 
     func performAnswer(_ uuid: UUID) {
@@ -852,10 +905,15 @@ extension CallController {
             lastState[cid] = nil
             info[uuid] = nil
         } else if pendingOutgoing == uuid {
+            let neverSent = model.dialWaitingForLink
             pendingOutgoing = nil
-            cancelledDialAt = Date()
-            cancelledNumber = pendingNumber
             dialWatchdog?.cancel()
+            clearLinkWait()
+            // A dial still waiting for the link never reached the Android phone: nothing to end there.
+            if !neverSent {
+                cancelledDialAt = Date()
+                cancelledNumber = pendingNumber
+            }
         }
         cleanup(uuid)
     }

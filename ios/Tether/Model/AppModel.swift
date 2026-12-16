@@ -281,6 +281,10 @@ final class AppModel {
     var remoteCalls: [CallInfo] = []
     /// Figures from the last call's audio (Link tab).
     var lastAudioStats: CallAudio.Stats?
+    /// The current call's last few seconds of audio (CallAudio, once a second): what "Weak connection" is judged on.
+    var liveCallAudio: LiveAudioWindow.Snapshot?
+    /// A dial placed while the link is down waits for it: the call screen says "Connecting…" (CallController).
+    var dialWaitingForLink = false
     /// This iPhone's microphone is refused or delivered only silence in the current / last call (call screen, Link tab).
     var micWarning: MicWarning?
     private var pendingSms: [Int: Sms] = [:]
@@ -747,6 +751,7 @@ final class AppModel {
             calls.linkLost()
         }
         linkState = .unpaired; relaySocketConnected = false; hasLiveStatus = false; sentForTests = nil; pendingRead = [:]
+        dialWaitingForLink = false; liveCallAudio = nil
         activeCalls = [:]; remoteCalls = []; extensionPort.inCall = false
         data = snapshot
         pendingIds = SyncIds(sms: [], calls: []); incomingContacts = []; contactsPageStart = true
@@ -1122,6 +1127,7 @@ final class AppModel {
             lastError = nil
             requestSync()
             flushOutbox()
+            calls.linkUp()   // a dial placed while the link was down goes out now
             // Paired and linked: ask for the microphone now, not when a call is answered from the lock screen.
             Microphone.askIfNeeded(paired: isPaired, foreground: appActive)
         }
@@ -1556,15 +1562,10 @@ extension AppModel {
 
     var uiLastRoundTripMs: Double? { link.lastRoundTripMs.map(Double.init) }
 
-    var uiRecentLossFraction: Double {
-        // A call's loss and gaps describe that call only: once it ended they would colour the dot for hours.
-        let stats = activeCalls.isEmpty ? nil : lastAudioStats
-        let lost = Double(stats?.lost ?? 0)
-        let received = Double(stats?.frames ?? 0)
-        return lost + received > 0 ? lost / (lost + received) : 0
-    }
+    /// The current call's last few seconds only: the previous call's totals (lastAudioStats) made the warning stick.
+    var uiRecentLossFraction: Double { activeCalls.isEmpty ? 0 : liveCallAudio?.lossFraction ?? 0 }
 
-    var uiRecentWorstGapMs: Double? { activeCalls.isEmpty ? nil : lastAudioStats?.worstGapMs }
+    var uiRecentWorstGapMs: Double? { activeCalls.isEmpty ? nil : liveCallAudio?.worstGapMs }
 
     var uiLinkQuality: LinkQuality {
         #if DEBUG
@@ -1587,10 +1588,11 @@ extension AppModel {
             path = .relay
         }
 
+        // The relay's keep-alive round trip says nothing about a call whose audio goes over WebRTC: judged by what is heard.
         return LinkQuality.evaluate(
             transport: transport,
             path: path,
-            lastRoundTripMs: uiLastRoundTripMs,
+            lastRoundTripMs: path == .webrtc ? nil : uiLastRoundTripMs,
             recentLossFraction: uiRecentLossFraction,
             recentWorstGapMs: uiRecentWorstGapMs
         )
