@@ -21,6 +21,8 @@
 "WebRTC call audio" = "صدای تماس WebRTC";
 "Iran relay (test)" = "رله‌ی ایران (آزمایشی)";
 "Same room through the self-hosted relay. Switch it on the Android phone too." = "همین اتاق از طریق رله‌ی شخصی. روی گوشی اندروید هم روشنش کنید.";
+"Audio through Iran relay (test)" = "صدا از طریق رله‌ی ایران (آزمایشی)";
+"Calls skip the direct path and send audio only through the relay's TURN server. Takes effect from the next call. Switch it on the Android phone too." = "تماس‌ها مسیر مستقیم را کنار می‌گذارند و صدا فقط از سرور TURN رله عبور می‌کند. از تماس بعدی اعمال می‌شود. روی گوشی اندروید هم روشنش کنید.";
 "Compares the relay WebSocket baseline with the best WebRTC route and TURN-only WebRTC." = "مسیر پایهٔ WebSocket رله را با بهترین مسیر WebRTC و حالت فقط TURN در WebRTC مقایسه می‌کند.";
 "Start route test" = "شروع آزمون مسیر";
 "Results" = "نتایج";

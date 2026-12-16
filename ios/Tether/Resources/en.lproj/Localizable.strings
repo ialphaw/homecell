@@ -8,6 +8,8 @@
 "WebRTC call audio" = "WebRTC call audio";
 "Iran relay (test)" = "Iran relay (test)";
 "Same room through the self-hosted relay. Switch it on the Android phone too." = "Same room through the self-hosted relay. Switch it on the Android phone too.";
+"Audio through Iran relay (test)" = "Audio through Iran relay (test)";
+"Calls skip the direct path and send audio only through the relay's TURN server. Takes effect from the next call. Switch it on the Android phone too." = "Calls skip the direct path and send audio only through the relay's TURN server. Takes effect from the next call. Switch it on the Android phone too.";
 "Audio: relay" = "Audio: relay";
 "Audio: WebRTC · direct" = "Audio: WebRTC · direct";
 "Audio: WebRTC · via TURN (udp)" = "Audio: WebRTC · via TURN (udp)";

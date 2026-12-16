@@ -97,6 +97,13 @@ class RelayActivity : Screen() {
         if (config != null) {
             row(status, null, Tone.NEUTRAL, getString(R.string.relay_test_relay), getString(R.string.relay_test_relay_note),
                 end = toggle(store.useTestRelay, getString(R.string.relay_test_relay)) { on -> setTestRelay(on) })
+            if (store.useTestRelay) {
+                row(status, null, Tone.NEUTRAL, getString(R.string.relay_test_relay_turn),
+                    getString(R.string.relay_test_relay_turn_note),
+                    end = toggle(store.forceTestRelayTurn, getString(R.string.relay_test_relay_turn)) { on ->
+                        store.forceTestRelayTurn = on
+                    })
+            }
         }
         row(status, null, if (app.relay.connected) Tone.OK else Tone.NEUTRAL, getString(R.string.relay_connected),
             end = value(yesNo(app.relay.connected), if (app.relay.connected) Tone.OK else null))

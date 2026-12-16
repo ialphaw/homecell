@@ -61,6 +61,14 @@ class RelayStore(context: Context) : RelayPrefs {
         get() = prefs.getBoolean(USE_TEST_RELAY, false)
         set(value) = prefs.edit().putBoolean(USE_TEST_RELAY, value).apply()
 
+    /** With [useTestRelay] on, sends call audio only through the test relay's TURN server instead of a direct path. */
+    var forceTestRelayTurn: Boolean
+        get() = prefs.getBoolean(FORCE_TEST_RELAY_TURN, false)
+        set(value) = prefs.edit().putBoolean(FORCE_TEST_RELAY_TURN, value).apply()
+
+    /** True when WebRTC call audio must use TURN only: the test relay and its TURN override are both on. */
+    val turnOnlyAudio: Boolean get() = useTestRelay && forceTestRelayTurn
+
     /** Bark device identifier used to route push requests, or null when unset. */
     override var barkDevice: String?
         get() = prefs.getString(BARK_DEVICE, null)
@@ -122,5 +130,6 @@ class RelayStore(context: Context) : RelayPrefs {
         const val LAST_PUSH_STATUS = "last_push_status"
         const val LAST_PUSH_REASON = "last_push_reason"
         const val USE_TEST_RELAY = "use_test_relay"
+        const val FORCE_TEST_RELAY_TURN = "force_test_relay_turn"
     }
 }

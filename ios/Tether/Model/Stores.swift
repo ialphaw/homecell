@@ -6,6 +6,13 @@ import TetherCore
 enum AppPreferences {
     private static let webrtcCallAudioKey = "webrtcCallAudio"
     private static let useTestRelayKey = "useTestRelay"
+    private static let forceTestRelayTurnKey = "forceTestRelayTurn"
+
+    /// With the test relay on, sends call audio only through its TURN server instead of a direct path.
+    static var forceTestRelayTurn: Bool {
+        get { UserDefaults.standard.bool(forKey: forceTestRelayTurnKey) }
+        set { UserDefaults.standard.set(newValue, forKey: forceTestRelayTurnKey) }
+    }
 
     /// Routes the paired room through the built-in test relay instead of the relay it was paired on.
     static var useTestRelay: Bool {

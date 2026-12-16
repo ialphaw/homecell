@@ -160,7 +160,9 @@ class Hub(private val app: TetherApp) : ConnectionListener {
 
     private fun rtcAudioPath(c: Connection): RtcAudioPath? {
         if (c.transport.label != "relay") return null
-        return rtcAudioPaths.computeIfAbsent(c) { RtcAudioPath(app, c, app.relayStore, app.relayHttp) }
+        return rtcAudioPaths.computeIfAbsent(c) {
+            RtcAudioPath(app, c, app.relayStore, app.relayHttp, forceTurn = { app.relayStore.turnOnlyAudio })
+        }
     }
 
     private data class RtcPathHandover(val old: Connection, val path: RtcAudioPath)

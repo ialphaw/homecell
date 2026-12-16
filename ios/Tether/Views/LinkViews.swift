@@ -441,6 +441,13 @@ private struct RelayServerSettingsView: View {
                     Text("Same room through the self-hosted relay. Switch it on the Android phone too.")
                 }
                 .accessibilityIdentifier("link.relay.testRelay")
+                if model.useTestRelay {
+                    Toggle(isOn: Binding(get: { model.forceTestRelayTurn }, set: { model.forceTestRelayTurn = $0 })) {
+                        Text("Audio through Iran relay (test)")
+                        Text("Calls skip the direct path and send audio only through the relay's TURN server. Takes effect from the next call. Switch it on the Android phone too.")
+                    }
+                    .accessibilityIdentifier("link.relay.testRelayTurn")
+                }
             }
         }
         .navigationTitle("Relay")

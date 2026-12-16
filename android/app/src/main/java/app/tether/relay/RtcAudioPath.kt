@@ -38,6 +38,8 @@ internal class RtcAudioPath(
     private val store: RelayPrefs,
     http: OkHttpClient,
     private val log: (String) -> Unit = LinkLog::add,
+    /** Read at each setup: when true and TURN credentials arrived, only relayed candidates are used. */
+    private val forceTurn: () -> Boolean = { false },
 ) {
     @Volatile private var connection = connection
     @Volatile private var parked = false
@@ -194,14 +196,23 @@ internal class RtcAudioPath(
 
         try {
             val config = store.config ?: throw IOException("relay room is not configured")
+            var turnAvailable = true
             val iceServers = try {
                 webRtc.fetchIceServers(config, timeoutSeconds = 3)
             } catch (_: Exception) {
                 log("rtc: TURN unavailable; using STUN")
+                turnAvailable = false
                 webRtc.stunOnly()
             }
+            // Relay-only without TURN servers would leave no candidates at all, so the override needs TURN.
+            val turnOnly = turnAvailable && forceTurn()
+            if (turnOnly) log("rtc: TURN only (forced)")
             val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
-                iceTransportsType = PeerConnection.IceTransportsType.ALL
+                iceTransportsType = if (turnOnly) {
+                    PeerConnection.IceTransportsType.RELAY
+                } else {
+                    PeerConnection.IceTransportsType.ALL
+                }
             }
             val peerConnection = webRtc.createPeerConnection(rtcConfig, peerObserver(session))
                 ?: throw IOException("peer connection creation failed")

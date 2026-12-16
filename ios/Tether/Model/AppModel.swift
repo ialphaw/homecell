@@ -184,6 +184,15 @@ final class AppModel {
             link.reconnectRelay("relay server changed")
         }
     }
+    private var storedForceTestRelayTurn = AppPreferences.forceTestRelayTurn
+    /// Takes effect from the next WebRTC setup, and only while `useTestRelay` is on.
+    var forceTestRelayTurn: Bool {
+        get { storedForceTestRelayTurn }
+        set {
+            storedForceTestRelayTurn = newValue
+            AppPreferences.forceTestRelayTurn = newValue
+        }
+    }
     private var storedWebRTCCallAudio = AppModel.initialWebRTCCallAudio
     var webrtcCallAudio: Bool {
         get { Self.runningTests || Self.demoMode ? true : storedWebRTCCallAudio }

@@ -286,11 +286,16 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         guard isCurrent(id) else { return }
         let config = relayConfig()
         let servers: [RTCIceServer]
+        var turnAvailable = false
         if let config, let turn = try? await WebRtcSupport.fetchTurnServers(config: config, timeoutInterval: 3) {
             servers = turn
+            turnAvailable = true
         } else {
             servers = WebRtcSupport.stunOnlyServers
         }
+        // Relay-only without TURN servers would leave no candidates at all, so the override needs TURN.
+        let turnOnly = turnAvailable && AppPreferences.useTestRelay && AppPreferences.forceTestRelayTurn
+        if turnOnly { LinkJournal.shared.add("call audio: WebRTC TURN only (forced)") }
         guard isCurrent(id), !Task.isCancelled else { return }
 
         let peer = WebRtcPeerDelegate(
@@ -307,7 +312,8 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
                                           candidate: candidate.sdp)
                 Task { @MainActor [weak self] in self?.candidateGenerated(id: id, candidate: signal) }
             })
-        guard let pc = WebRtcSupport.peerConnection(iceServers: servers, delegate: peer) else {
+        guard let pc = WebRtcSupport.peerConnection(iceServers: servers, policy: turnOnly ? .relay : .all,
+                                                    delegate: peer) else {
             failAttempt(id, reason: WebRtcSupportError.peerConnectionUnavailable.localizedDescription)
             return
         }
