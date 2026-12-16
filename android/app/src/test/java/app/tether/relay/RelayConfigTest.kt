@@ -4,6 +4,7 @@ import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,6 +25,8 @@ class RelayConfigTest {
     @Test fun derivesWebSocketAndRoomsUrlsWithoutTrailingSlash() {
         val config = RelayConfig("https://bridge.ialphaw.online/", "r".repeat(22), "p".repeat(43), "c".repeat(43))
 
+        assertEquals("https://bridge.ialphaw.online", config.endpoint())
+        assertNull(config.certPin())
         assertEquals(
             "wss://bridge.ialphaw.online/v1/rooms/rrrrrrrrrrrrrrrrrrrrrr/ws?role=phone",
             config.wsUrl(),
@@ -36,6 +39,23 @@ class RelayConfigTest {
 
         assertTrue(config.wsUrl().startsWith("ws://127.0.0.1:8787/v1/rooms/"))
     }
+    @Test fun pinnedBaseUrlKeepsPinForPairingButOmitsItFromRequests() {
+        val pin = "A".repeat(43)
+        val room = "r".repeat(22)
+        val secret = "c".repeat(43)
+        val config = RelayConfig("https://relay.example///#sha256=$pin", room, "p".repeat(43), secret)
+
+        assertEquals("https://relay.example", config.endpoint())
+        assertEquals(pin, config.certPin())
+        assertEquals("wss://relay.example/v1/rooms/$room/ws?role=phone", config.wsUrl())
+        assertNull(RelayConfig("https://relay.example#sha256=invalid", room, "p".repeat(43), secret).certPin())
+        assertEquals("https://relay.example/v1/rooms", config.roomsUrl())
+        assertEquals(
+            "https://relay.example#sha256=$pin|$room|$secret",
+            String(Base64.getUrlDecoder().decode(config.pairParam()), Charsets.UTF_8),
+        )
+    }
+
 
     @Test fun pairParamEncodesNormalizedBaseUrlRoomAndClientSecret() {
         val config = RelayConfig("https://bridge.ialphaw.online/", "r".repeat(22), "p".repeat(43), "c".repeat(43))

@@ -53,7 +53,7 @@ class PairActivity : Screen() {
         val size = 720
         val link = if (qrLegacy) code.encode() else {
             val pairing = code.link()
-            RelayStore(applicationContext).config?.let { "$pairing&r=${it.pairParam()}" } ?: pairing
+            RelayStore(applicationContext).savedConfig?.let { "$pairing&r=${it.pairParam()}" } ?: pairing
         }
         val m = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, size, size,
             mapOf(EncodeHintType.MARGIN to 1))

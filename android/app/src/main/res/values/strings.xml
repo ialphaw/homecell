@@ -388,4 +388,6 @@
     <string name="relay_last_push_format">%1$s %2$s</string>
     <string name="relay_yes">Yes</string>
     <string name="relay_no">No</string>
+    <string name="relay_test_relay">Iran relay (test)</string>
+    <string name="relay_test_relay_note">Same room through the self-hosted relay at 203.0.113.10. Turn it on on the iPhone too. To add the room there, type the enrollment token first.</string>
 </resources>

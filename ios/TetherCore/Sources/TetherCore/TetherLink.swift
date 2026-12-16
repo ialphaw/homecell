@@ -202,6 +202,19 @@ public final class TetherLink: NSObject {
         }
     }
 
+    /// Reopens the relay socket from the store's current relay settings (after the relay server changed).
+    public func reconnectRelay(_ reason: String) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            if self.transport == "relay" { self.reconnectRelayImmediately(reason); return }
+            guard self.relaySocket != nil || self.relayRetryItem != nil else { return }
+            self.log("relay: reconnecting (\(reason))")
+            self.cancelRelaySocket()
+            self.relayRetryState = RelayFrames.RetryState()
+            if self.store.relay != nil, self.isPaired { self.openRelaySocket() }
+        }
+    }
+
     /// Replaces the relay socket immediately when the current transport is the relay.
     public func replaceStalledRelay(_ reason: String) {
         queue.async { [weak self] in
@@ -911,7 +924,7 @@ public final class TetherLink: NSObject {
 
         var request = URLRequest(url: url)
         request.setValue("Bearer \(config.clientSecret)", forHTTPHeaderField: "Authorization")
-        let socket = URLSession.shared.webSocketTask(with: request)
+        let socket = RelayPinning.session(pin: config.certPin).webSocketTask(with: request)
         relaySocketGeneration &+= 1
         let generation = relaySocketGeneration
         relaySocket = socket

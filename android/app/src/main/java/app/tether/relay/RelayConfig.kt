@@ -15,9 +15,19 @@ data class RelayConfig(
     /** 43-character base64url secret used to authenticate and pair the client. */
     val clientSecret: String,
 ) {
+    /** Returns the request origin without its pairing-only certificate pin fragment. */
+    fun endpoint(): String = baseUrl.substringBefore('#').trimEnd('/')
+
+    /** Returns the 43-character base64url SHA-256 pin, or null when no valid pin is present. */
+    fun certPin(): String? {
+        val separator = baseUrl.indexOf('#')
+        if (separator < 0) return null
+        return CERT_PIN_PATTERN.matchEntire(baseUrl.substring(separator + 1))?.groupValues?.get(1)
+    }
+
     /** Derives the phone WebSocket URL, using `ws` for an `http` base URL and `wss` otherwise. */
     fun wsUrl(): String {
-        val base = normalizedBaseUrl()
+        val base = endpoint()
         val socketBase = when {
             base.startsWith("https://") -> "wss://${base.removePrefix("https://")}"
             base.startsWith("http://") -> "ws://${base.removePrefix("http://")}"
@@ -27,20 +37,28 @@ data class RelayConfig(
     }
 
     /** Returns the room-creation endpoint with any trailing slash removed from [baseUrl]. */
-    fun roomsUrl(): String = "${normalizedBaseUrl()}/v1/rooms"
+    fun roomsUrl(): String = "${endpoint()}/v1/rooms"
 
     /** Encodes the normalized base URL, room, and client secret as unpadded base64url UTF-8. */
     fun pairParam(): String = Base64.getUrlEncoder().withoutPadding()
-        .encodeToString("${normalizedBaseUrl()}|$room|$clientSecret".toByteArray(Charsets.UTF_8))
+        .encodeToString("${normalizedBaseUrlForPairing()}|$room|$clientSecret".toByteArray(Charsets.UTF_8))
 
     override fun toString(): String =
         "RelayConfig(baseUrl=$baseUrl, room=$room, phoneSecret=***, clientSecret=***)"
 
-    private fun normalizedBaseUrl(): String = baseUrl.trimEnd('/')
+    private fun normalizedBaseUrlForPairing(): String {
+        val separator = baseUrl.indexOf('#')
+        val base = (if (separator < 0) baseUrl else baseUrl.substring(0, separator)).trimEnd('/')
+        return if (separator < 0) base else base + baseUrl.substring(separator)
+    }
 
     companion object {
+        private val CERT_PIN_PATTERN = Regex("""sha256=([A-Za-z0-9_-]{43})""")
         /** Default relay endpoint. */
         const val DEFAULT_URL = "https://bridge.ialphaw.online"
+
+        /** Self-hosted test relay on an Iranian VM, reached by IP with its certificate pinned. */
+        const val TEST_RELAY_URL = "https://203.0.113.10#sha256=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
         /** Creates a room id and independent phone and client secrets from secure random bytes. */
         fun generate(baseUrl: String, random: SecureRandom = SecureRandom()): RelayConfig {

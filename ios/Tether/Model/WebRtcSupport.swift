@@ -86,14 +86,13 @@ enum WebRtcSupport {
     }
 
     static func fetchTurnServers(config: RelayConfig, timeoutInterval: TimeInterval = 15) async throws -> [RTCIceServer] {
-        let root = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: "\(root)/v1/rooms/\(config.room)/turn?role=client") else {
+        guard let url = URL(string: "\(config.endpointURL)/v1/rooms/\(config.room)/turn?role=client") else {
             throw WebRtcSupportError.invalidTurnURL
         }
         var request = URLRequest(url: url, timeoutInterval: timeoutInterval)
         request.httpMethod = "POST"
         request.setValue("Bearer \(config.clientSecret)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await RelayPinning.session(pin: config.certPin).data(for: request)
         guard let response = response as? HTTPURLResponse else { throw WebRtcSupportError.turnResponse }
         guard (200..<300).contains(response.statusCode) else {
             throw WebRtcSupportError.turnHTTP(response.statusCode)

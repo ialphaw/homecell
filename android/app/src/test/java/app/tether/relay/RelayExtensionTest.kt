@@ -178,7 +178,13 @@ class RelayExtensionTest {
         assertNull(RelayRooms.normalizeBaseUrl("https://"))
         assertNull(RelayRooms.normalizeBaseUrl("https://relay.example/path"))
         assertNull(RelayRooms.normalizeBaseUrl("https://relay.example?query=1"))
+        val pin = "A".repeat(43)
+        assertEquals("https://relay.example#sha256=$pin", RelayRooms.normalizeBaseUrl("https://relay.example///#sha256=$pin"))
         assertNull(RelayRooms.normalizeBaseUrl("https://relay.example#fragment"))
+        assertNull(RelayRooms.normalizeBaseUrl("https://relay.example#sha256=${"A".repeat(42)}"))
+        assertNull(RelayRooms.normalizeBaseUrl("https://relay.example#sha256=${"A".repeat(42)}!"))
+        assertNull(RelayRooms.normalizeBaseUrl("https://relay.example#sha256=${"A".repeat(43)}#extra"))
+        assertNull(RelayRooms.normalizeBaseUrl("http://127.0.0.1:8787#sha256=$pin"))
     }
 
     @Test fun roomCreationSendsRoomAndHashesWithEnrollmentBearer() = withServer { server ->

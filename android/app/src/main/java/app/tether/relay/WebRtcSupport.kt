@@ -25,11 +25,11 @@ internal class WebRtcSupport(context: Context, private val http: OkHttpClient) {
     /** Requests this phone's short-lived TURN credentials. The caller chooses its own fallback policy. */
     fun fetchIceServers(config: RelayConfig, timeoutSeconds: Long = 10): List<PeerConnection.IceServer> {
         val request = Request.Builder()
-            .url("${config.baseUrl.trimEnd('/')}/v1/rooms/${config.room}/turn?role=phone")
+            .url("${config.endpoint()}/v1/rooms/${config.room}/turn?role=phone")
             .header("Authorization", "Bearer ${config.phoneSecret}")
             .post(ByteArray(0).toRequestBody(null))
             .build()
-        val call = http.newCall(request)
+        val call = RelayTls.client(http, config.certPin()).newCall(request)
         call.timeout().timeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
         val body = call.execute().use { response ->
             if (!response.isSuccessful) throw IOException("TURN request failed")

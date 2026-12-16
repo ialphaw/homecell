@@ -685,6 +685,11 @@ private struct RelaySettingsSection: View {
                 ? String(localized: "Connected") : String(localized: "Not connected"))
             LabeledContent("A52 online", value: model.linkState.isConnected
                 ? String(localized: "Yes") : String(localized: "No"))
+            Toggle(isOn: Binding(get: { model.useTestRelay }, set: { model.useTestRelay = $0 })) {
+                Text("Iran relay (test)")
+                Text("Same room through the self-hosted relay. Switch it on the Android phone too.")
+            }
+            .accessibilityIdentifier("link.relay.testRelay")
             Toggle("WebRTC call audio", isOn: Binding(
                 get: { model.webrtcCallAudio },
                 set: { model.webrtcCallAudio = $0 }

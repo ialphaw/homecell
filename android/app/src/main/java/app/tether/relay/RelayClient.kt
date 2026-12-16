@@ -194,7 +194,7 @@ class RelayClient(
             sendBacklog = RelayAudioBacklog()
             try {
                 logRelay("relay: connecting", config)
-                socket = http.newWebSocket(request, object : WebSocketListener() {
+                socket = RelayTls.client(http, config.certPin()).newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) = handleOpen(webSocket, run, config)
                     override fun onMessage(webSocket: WebSocket, text: String) = handleText(webSocket, run, config.room, text)
                     override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) =

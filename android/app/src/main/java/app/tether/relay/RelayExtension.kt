@@ -110,14 +110,22 @@ object RelayRooms {
 
     private val JSON = "application/json; charset=utf-8".toMediaType()
     private val LOCAL_HTTP_HOSTS = setOf("127.0.0.1", "localhost", "10.0.2.2")
+    private val CERT_PIN_FRAGMENT = Regex("""sha256=[A-Za-z0-9_-]{43}""")
 
     /** Accepts a bare relay origin, trims whitespace/trailing slashes, and restricts plain HTTP to local hosts. */
     fun normalizeBaseUrl(input: String): String? {
-        val normalized = input.trim().trimEnd('/')
+        val trimmed = input.trim()
+        val fragmentStart = trimmed.indexOf('#')
+        val base = if (fragmentStart < 0) trimmed else trimmed.substring(0, fragmentStart)
+        val fragment = if (fragmentStart < 0) null else trimmed.substring(fragmentStart + 1)
+        if (fragment != null && !CERT_PIN_FRAGMENT.matches(fragment)) return null
+        val normalizedBase = base.trimEnd('/')
+        val normalized = if (fragment == null) normalizedBase else "$normalizedBase#$fragment"
         if (!normalized.startsWith("https://") && !normalized.startsWith("http://")) return null
         val parsed = normalized.toHttpUrlOrNull() ?: return null
         if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
-        if (parsed.encodedPath != "/" || parsed.query != null || parsed.fragment != null) return null
+        if (parsed.encodedPath != "/" || parsed.query != null) return null
+        if (fragment != null && !parsed.isHttps) return null
         return when {
             normalized.startsWith("https://") && parsed.isHttps -> normalized
             normalized.startsWith("http://") && !parsed.isHttps && parsed.host in LOCAL_HTTP_HOSTS -> normalized
@@ -130,25 +138,37 @@ object RelayRooms {
         val normalized = normalizeBaseUrl(baseUrl)
             ?: return Result.failure(InvalidUrl())
         val config = RelayConfig.generate(normalized)
-        return try {
-            val body = JSONObject()
-                .put("room", config.room)
-                .put("phoneHash", RelayConfig.sha256Hex(config.phoneSecret))
-                .put("clientHash", RelayConfig.sha256Hex(config.clientSecret))
-                .toString()
-                .toRequestBody(JSON)
-            val request = Request.Builder()
-                .url(config.roomsUrl())
-                .header("Authorization", "Bearer $enrollToken")
-                .post(body)
-                .build()
-            http.newCall(request).execute().use { response ->
-                if (response.code == 201) Result.success(config)
-                else Result.failure(HttpFailure(response.code))
-            }
-        } catch (_: Exception) {
-            // Do not surface transport exceptions: their messages may include request details.
-            Result.failure(NetworkFailure())
+        return enrollStatus(http, config, enrollToken).mapCatching { status ->
+            if (status == 201) config else throw HttpFailure(status)
         }
+    }
+
+    /**
+     * Registers an existing room (same id and secret hashes) on the relay [config] points at, so the same pairing
+     * works there. Succeeds when the relay creates the room or already has it.
+     */
+    fun enroll(http: OkHttpClient, config: RelayConfig, enrollToken: String): Result<Unit> =
+        enrollStatus(http, config, enrollToken).mapCatching { status ->
+            if (status != 201 && status != 409) throw HttpFailure(status)
+        }
+
+    private fun enrollStatus(http: OkHttpClient, config: RelayConfig, enrollToken: String): Result<Int> = try {
+        val body = JSONObject()
+            .put("room", config.room)
+            .put("phoneHash", RelayConfig.sha256Hex(config.phoneSecret))
+            .put("clientHash", RelayConfig.sha256Hex(config.clientSecret))
+            .toString()
+            .toRequestBody(JSON)
+        val request = Request.Builder()
+            .url(config.roomsUrl())
+            .header("Authorization", "Bearer $enrollToken")
+            .post(body)
+            .build()
+        RelayTls.client(http, config.certPin()).newCall(request).execute().use { response ->
+            Result.success(response.code)
+        }
+    } catch (_: Exception) {
+        // Do not surface transport exceptions: their messages may include request details.
+        Result.failure(NetworkFailure())
     }
 }

@@ -46,7 +46,7 @@ class RelayActivity : Screen() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         urlField = editField(getString(R.string.relay_url_hint)).apply {
-            setText(store.config?.baseUrl ?: RelayConfig.DEFAULT_URL)
+            setText(store.savedConfig?.baseUrl ?: RelayConfig.DEFAULT_URL)
             setOnFocusChangeListener { _, hasFocus -> inputFocusChanged(this, hasFocus) }
         }
         tokenField = editField(getString(R.string.relay_token_hint), password = true).apply {
@@ -94,6 +94,10 @@ class RelayActivity : Screen() {
         val config = store.config
         row(status, null, Tone.NEUTRAL, getString(R.string.relay_room),
             end = value(config?.room?.take(6)?.plus("…") ?: getString(R.string.relay_not_created)))
+        if (config != null) {
+            row(status, null, Tone.NEUTRAL, getString(R.string.relay_test_relay), getString(R.string.relay_test_relay_note),
+                end = toggle(store.useTestRelay, getString(R.string.relay_test_relay)) { on -> setTestRelay(on) })
+        }
         row(status, null, if (app.relay.connected) Tone.OK else Tone.NEUTRAL, getString(R.string.relay_connected),
             end = value(yesNo(app.relay.connected), if (app.relay.connected) Tone.OK else null))
         row(status, null, if (app.relay.peerUp) Tone.OK else Tone.NEUTRAL, getString(R.string.relay_iphone_online),
@@ -105,6 +109,49 @@ class RelayActivity : Screen() {
         chips(status, chip(getString(R.string.relay_test_push)) { testPush() })
         if (config != null) chips(status, chip(getString(R.string.relay_remove_room)) { confirmRemove() })
         lastFocusedInput?.takeIf { it === urlField || it === tokenField }?.requestFocus()
+    }
+
+    /**
+     * Moves the same room to or from the built-in test relay and reconnects. Turning it on with an enrollment token
+     * in the field first registers the room there; without one the room must already exist on the test relay.
+     */
+    private fun setTestRelay(on: Boolean) {
+        if (on == store.useTestRelay) return
+        val saved = store.savedConfig ?: return
+        val token = tokenField.text.toString()
+        tokenField.setText("")
+        error = null
+        val app = app
+        val store = store
+        val http = roomHttp
+        val mainHandler = roomCallbackHandler
+        val screen = WeakReference(this)
+        roomExecutor.execute {
+            val failure = if (on && token.isNotBlank()) {
+                RelayRooms.enroll(http, saved.copy(baseUrl = RelayConfig.TEST_RELAY_URL), token).exceptionOrNull()
+            } else {
+                null
+            }
+            if (failure == null) {
+                app.relay.stop()
+                store.useTestRelay = on
+                app.relay.start()
+            }
+            mainHandler.post {
+                val activity = screen.get() ?: return@post
+                if (activity.isFinishing || activity.isDestroyed) return@post
+                activity.error = when (failure) {
+                    null -> null
+                    is RelayRooms.HttpFailure -> if (failure.status == 401) {
+                        activity.getString(R.string.relay_enrollment_rejected)
+                    } else {
+                        activity.getString(R.string.relay_http_error, failure.status)
+                    }
+                    else -> activity.getString(R.string.relay_network_error)
+                }
+                activity.render()
+            }
+        }
     }
 
     private fun inputFocusChanged(field: EditText, hasFocus: Boolean) {

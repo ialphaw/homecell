@@ -5,6 +5,13 @@ import TetherCore
 
 enum AppPreferences {
     private static let webrtcCallAudioKey = "webrtcCallAudio"
+    private static let useTestRelayKey = "useTestRelay"
+
+    /// Routes the paired room through the built-in test relay instead of the relay it was paired on.
+    static var useTestRelay: Bool {
+        get { UserDefaults.standard.bool(forKey: useTestRelayKey) }
+        set { UserDefaults.standard.set(newValue, forKey: useTestRelayKey) }
+    }
 
     static var webrtcCallAudio: Bool {
         get { UserDefaults.standard.object(forKey: webrtcCallAudioKey) as? Bool ?? true }
@@ -68,8 +75,13 @@ final class KeychainIdentityStore: IdentityStore, BarkKeyStorage {
         get { read("peripheral").flatMap { String(data: $0, encoding: .utf8) }.flatMap(UUID.init) }
         set { write("peripheral", newValue.map { Data($0.uuidString.utf8) }) }
     }
+    /// The relay every connection uses: the paired room, pointed at the test relay while it is switched on.
+    /// Writes always store the room as paired.
     var relay: RelayConfig? {
-        get { read("relay").flatMap { try? JSONDecoder().decode(RelayConfig.self, from: $0) } }
+        get {
+            let saved = read("relay").flatMap { try? JSONDecoder().decode(RelayConfig.self, from: $0) }
+            return AppPreferences.useTestRelay ? saved?.through(baseURL: RelayConfig.testRelayBaseURL) : saved
+        }
         set { write("relay", newValue.flatMap { try? JSONEncoder().encode($0) }) }
     }
 

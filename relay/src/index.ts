@@ -1,6 +1,19 @@
 // Tether relay: pairs one Android phone (role "phone") with one client (role "client") per room and forwards
 // Tether's end-to-end encrypted byte stream between them. It never sees plaintext.
 import { DurableObject } from "cloudflare:workers";
+import {
+  bearer,
+  MAX_SIG,
+  sameText,
+  sendBarkPush,
+  sha256hex,
+  TURN_PATH,
+  validateRoomCreateBody,
+  WS_PATH,
+  type Role,
+} from "./core";
+
+export { sha256hex };
 
 export interface Env {
   ROOMS: DurableObjectNamespace<Room>;
@@ -10,41 +23,9 @@ export interface Env {
   TURN_KEY_TOKEN?: string;
 }
 
-type Role = "phone" | "client";
 type RequestWithCf = Request & { cf?: { colo?: string } };
 interface RoomRecord { phoneHash: string; clientHash: string; created: number }
 interface Attachment { role: Role; fg: number }
-
-const ROOM_RE = /^[A-Za-z0-9_-]{22}$/;
-const HASH_RE = /^[0-9a-f]{64}$/;
-const DEVICE_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const IV_RE = /^[A-Za-z0-9]{16}$/;
-const WS_PATH = /^\/v1\/rooms\/([A-Za-z0-9_-]{22})\/ws$/;
-const TURN_PATH = /^\/v1\/rooms\/([A-Za-z0-9_-]{22})\/turn$/;
-/** A client that said it is in the foreground within this window gets no push (it rings in the app). */
-export const FOREGROUND_MS = 15_000;
-const MAX_CT = 8192;
-const MAX_SIG = 16_384;
-const PUSH_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
-const NOTIFICATION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-
-export async function sha256hex(s: string): Promise<string> {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** Constant-time comparison of two strings of any length. */
-function sameText(a: string, b: string): boolean {
-  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
-  let diff = x.length ^ y.length;
-  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
-  return diff === 0;
-}
-
-function bearer(req: Request): string | null {
-  const h = req.headers.get("Authorization");
-  return h?.startsWith("Bearer ") ? h.slice(7) : null;
-}
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -57,22 +38,22 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/v1/rooms") {
       if (req.method !== "POST") return json(405, { error: "method" });
-      const token = bearer(req);
+      const token = bearer(req.headers);
       if (!token || !env.ENROLL_TOKEN || !sameText(token, env.ENROLL_TOKEN)) return json(401, { error: "unauthorized" });
-      let body: { room?: unknown; phoneHash?: unknown; clientHash?: unknown };
+      let body: unknown;
       try { body = await req.json(); } catch { return json(400, { error: "bad_json" }); }
-      const { room, phoneHash, clientHash } = body;
-      if (typeof room !== "string" || !ROOM_RE.test(room) || typeof phoneHash !== "string" || !HASH_RE.test(phoneHash) ||
-          typeof clientHash !== "string" || !HASH_RE.test(clientHash)) return json(400, { error: "bad_shape" });
-      const status = await env.ROOMS.get(env.ROOMS.idFromName(room)).create(phoneHash, clientHash);
-      return json(status, status === 201 ? { room } : { error: "exists" });
+      const roomCreate = validateRoomCreateBody(body);
+      if (!roomCreate) return json(400, { error: "bad_shape" });
+      const status = await env.ROOMS.get(env.ROOMS.idFromName(roomCreate.room))
+        .create(roomCreate.phoneHash, roomCreate.clientHash);
+      return json(status, status === 201 ? { room: roomCreate.room } : { error: "exists" });
     }
     const turn = url.pathname.match(TURN_PATH);
     if (turn) {
       if (req.method !== "POST") return json(405, { error: "method" });
       const role = url.searchParams.get("role");
       if (role !== "phone" && role !== "client") return json(400, { error: "bad_role" });
-      if (!bearer(req)) return json(401, { error: "unauthorized" });
+      if (!bearer(req.headers)) return json(401, { error: "unauthorized" });
       return env.ROOMS.get(env.ROOMS.idFromName(turn[1])).fetch(req);
     }
     const m = url.pathname.match(WS_PATH);
@@ -80,7 +61,7 @@ export default {
       if (req.method !== "GET" || req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "upgrade_required" });
       const role = url.searchParams.get("role");
       if (role !== "phone" && role !== "client") return json(400, { error: "bad_role" });
-      if (!bearer(req)) return json(401, { error: "unauthorized" });
+      if (!bearer(req.headers)) return json(401, { error: "unauthorized" });
       console.log(JSON.stringify({ ev: "enter", role, entry: (req as RequestWithCf).cf?.colo ?? null }));
       return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
     }
@@ -112,7 +93,7 @@ export class Room extends DurableObject<Env> {
     const role: Role = roleValue;
     const rec = await this.ctx.storage.get<RoomRecord>("room");
     if (!rec) return json(404, { error: "no_room" });
-    const hash = await sha256hex(bearer(req) ?? "");
+    const hash = await sha256hex(bearer(req.headers) ?? "");
     if (!sameText(hash, role === "phone" ? rec.phoneHash : rec.clientHash)) return json(401, { error: "unauthorized" });
 
     if (isTurn) {
@@ -202,56 +183,15 @@ export class Room extends DurableObject<Env> {
   }
 
   private async replyPush(ws: WebSocket, m: Record<string, unknown>): Promise<void> {
-    const result = await this.push(m);
+    const client = this.open("client")[0];
+    const fg = client ? (client.deserializeAttachment() as Attachment).fg : 0;
+    const result = await sendBarkPush(m, fg, this.env.BARK_URL);
     // Metadata only (never the ciphertext): lets a missed notification be traced.
     console.log(JSON.stringify({
       ev: "push", del: m.delete === true, force: m.force === true,
       sent: result.sent, status: result.status, reason: result.reason ?? null,
     }));
     if (ws.readyState === WebSocket.READY_STATE_OPEN) send(ws, { t: "pushed", ...result });
-  }
-
-  private async push(m: Record<string, unknown>): Promise<{
-    id?: string;
-    sent: boolean;
-    status: number;
-    reason?: "foreground" | "bad_request" | "network";
-  }> {
-    const { device, ct, iv, force, id, nid } = m;
-    const isDelete = m.delete === true;
-    const validId = id === undefined || (typeof id === "string" && PUSH_ID_RE.test(id));
-    const validNid = nid === undefined || (typeof nid === "string" && NOTIFICATION_ID_RE.test(nid));
-    const notificationId = typeof nid === "string" && NOTIFICATION_ID_RE.test(nid) ? nid : null;
-    const withId = typeof id === "string" && PUSH_ID_RE.test(id) ? { id } : {};
-    const result = (
-      sent: boolean,
-      status: number,
-      reason?: "foreground" | "bad_request" | "network",
-    ) => ({ ...withId, sent, status, ...(reason ? { reason } : {}) });
-
-    if (!validId || !validNid || (m.delete !== undefined && !isDelete) ||
-        typeof device !== "string" || !DEVICE_RE.test(device) ||
-        (isDelete && notificationId === null)) return result(false, 0, "bad_request");
-    if (!isDelete && (typeof ct !== "string" || ct.length === 0 || ct.length > MAX_CT ||
-        typeof iv !== "string" || !IV_RE.test(iv))) return result(false, 0, "bad_request");
-    const client = this.open("client")[0];
-    const fg = client ? (client.deserializeAttachment() as Attachment).fg : 0;
-    if (force !== true && Date.now() - fg < FOREGROUND_MS) return result(false, 0, "foreground");
-    const base = (this.env.BARK_URL || "https://api.day.app").replace(/\/+$/, "");
-    try {
-      const fields: Record<string, string> = isDelete
-        ? { id: notificationId!, delete: "1" }
-        : { ...(notificationId === null ? {} : { id: notificationId }), ciphertext: ct as string, iv: iv as string };
-      const r = await fetch(`${base}/${device}`, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(fields).toString(),
-        signal: AbortSignal.timeout(10_000),
-      });
-      return result(r.ok, r.status);
-    } catch {
-      return result(false, 0, "network");
-    }
   }
 
   async webSocketClose(ws: WebSocket, code: number): Promise<void> {

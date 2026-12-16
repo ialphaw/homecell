@@ -6,6 +6,8 @@
 "Relay" = "Relay";
 "Relay connection" = "Relay connection";
 "WebRTC call audio" = "WebRTC call audio";
+"Iran relay (test)" = "Iran relay (test)";
+"Same room through the self-hosted relay. Switch it on the Android phone too." = "Same room through the self-hosted relay. Switch it on the Android phone too.";
 "Audio: relay" = "Audio: relay";
 "Audio: WebRTC · direct" = "Audio: WebRTC · direct";
 "Audio: WebRTC · via TURN (udp)" = "Audio: WebRTC · via TURN (udp)";

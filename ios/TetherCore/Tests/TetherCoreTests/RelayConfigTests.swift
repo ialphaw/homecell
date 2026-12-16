@@ -28,6 +28,48 @@ final class RelayConfigTests: XCTestCase {
         XCTAssertEqual(config.room, room)
         XCTAssertEqual(config.clientSecret, clientSecret)
     }
+    func testLegacyRelayURLHasUnpinnedEndpoint() throws {
+        let config = try XCTUnwrap(RelayConfig.parse(param: param(baseURL: "https://bridge.ialphaw.online/")))
+
+        XCTAssertEqual(config.endpointURL, "https://bridge.ialphaw.online")
+        XCTAssertNil(config.certPin)
+        XCTAssertEqual(config.webSocketURL?.absoluteString,
+                       "wss://bridge.ialphaw.online/v1/rooms/\(room)/ws?role=client")
+    }
+
+    func testPinnedRelayURLKeepsPinOnlyInConfiguration() throws {
+        let pin = String(repeating: "A", count: 43)
+        let config = try XCTUnwrap(RelayConfig.parse(
+            param: param(baseURL: "https://203.0.113.10:443/#sha256=\(pin)")))
+
+        XCTAssertEqual(config.baseURL, "https://203.0.113.10:443/#sha256=\(pin)")
+        XCTAssertEqual(config.endpointURL, "https://203.0.113.10:443")
+        XCTAssertEqual(config.certPin, pin)
+        XCTAssertEqual(config.webSocketURL?.absoluteString,
+                       "wss://203.0.113.10:443/v1/rooms/\(room)/ws?role=client")
+        XCTAssertFalse(config.webSocketURL?.absoluteString.contains(pin) ?? true)
+    }
+
+    func testRejectsMalformedRelayURLFragments() {
+        let validPin = String(repeating: "A", count: 43)
+        let invalidBaseURLs = [
+            "https://relay.example#",
+            "https://relay.example#sha256=" + String(repeating: "A", count: 42),
+            "https://relay.example#sha256=" + String(repeating: "A", count: 42) + "!",
+            "https://relay.example#sha256=" + validPin + "=",
+            "https://relay.example#SHA256=" + validPin,
+            "https://relay.example#sha256=" + validPin + "#extra",
+        ]
+
+        for baseURL in invalidBaseURLs {
+            XCTAssertNil(RelayConfig.parse(param: param(baseURL: baseURL)), "accepted \(baseURL)")
+        }
+    }
+
+    func testPinMatchesSHA256Base64URLVector() {
+        XCTAssertEqual(RelayPinning.pin(forCertificateDER: Data("abc".utf8)),
+                       "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0")
+    }
 
     func testBuildsWebSocketURLForHTTPSAndLocalHTTP() throws {
         let hosted = try XCTUnwrap(RelayConfig.parse(param: param()))

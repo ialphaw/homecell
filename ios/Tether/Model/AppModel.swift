@@ -173,6 +173,17 @@ final class AppModel {
             if newValue == .iphone { requestPhoneContactsAccess() }
         }
     }
+    private var storedUseTestRelay = AppPreferences.useTestRelay
+    /// Routes the same paired room through the built-in test relay; the Android phone must switch too.
+    var useTestRelay: Bool {
+        get { storedUseTestRelay }
+        set {
+            guard newValue != storedUseTestRelay else { return }
+            storedUseTestRelay = newValue
+            AppPreferences.useTestRelay = newValue
+            link.reconnectRelay("relay server changed")
+        }
+    }
     private var storedWebRTCCallAudio = AppModel.initialWebRTCCallAudio
     var webrtcCallAudio: Bool {
         get { Self.runningTests || Self.demoMode ? true : storedWebRTCCallAudio }

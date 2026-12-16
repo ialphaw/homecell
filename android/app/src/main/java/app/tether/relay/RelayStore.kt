@@ -24,15 +24,12 @@ interface RelayPrefs {
 class RelayStore(context: Context) : RelayPrefs {
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** The saved room configuration, or null unless every required field is present. */
+    /**
+     * The room configuration every connection uses: the saved room, pointed at the built-in test relay while
+     * [useTestRelay] is on. Writes always store the room as created.
+     */
     override var config: RelayConfig?
-        get() {
-            val baseUrl = prefs.getString(BASE_URL, null) ?: return null
-            val room = prefs.getString(ROOM, null) ?: return null
-            val phoneSecret = prefs.getString(PHONE_SECRET, null) ?: return null
-            val clientSecret = prefs.getString(CLIENT_SECRET, null) ?: return null
-            return RelayConfig(baseUrl, room, phoneSecret, clientSecret)
-        }
+        get() = savedConfig?.let { if (useTestRelay) it.copy(baseUrl = RelayConfig.TEST_RELAY_URL) else it }
         set(value) {
             prefs.edit().apply {
                 if (value == null) {
@@ -48,6 +45,21 @@ class RelayStore(context: Context) : RelayPrefs {
                 }
             }.apply()
         }
+
+    /** The room exactly as created (its own relay URL), or null unless every required field is present. */
+    val savedConfig: RelayConfig?
+        get() {
+            val baseUrl = prefs.getString(BASE_URL, null) ?: return null
+            val room = prefs.getString(ROOM, null) ?: return null
+            val phoneSecret = prefs.getString(PHONE_SECRET, null) ?: return null
+            val clientSecret = prefs.getString(CLIENT_SECRET, null) ?: return null
+            return RelayConfig(baseUrl, room, phoneSecret, clientSecret)
+        }
+
+    /** Routes the same room through the built-in test relay instead of its own relay URL. */
+    var useTestRelay: Boolean
+        get() = prefs.getBoolean(USE_TEST_RELAY, false)
+        set(value) = prefs.edit().putBoolean(USE_TEST_RELAY, value).apply()
 
     /** Bark device identifier used to route push requests, or null when unset. */
     override var barkDevice: String?
@@ -109,5 +121,6 @@ class RelayStore(context: Context) : RelayPrefs {
         const val LAST_PUSH_SENT = "last_push_sent"
         const val LAST_PUSH_STATUS = "last_push_status"
         const val LAST_PUSH_REASON = "last_push_reason"
+        const val USE_TEST_RELAY = "use_test_relay"
     }
 }
