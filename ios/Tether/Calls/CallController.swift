@@ -554,7 +554,8 @@ final class CallController: NSObject {
             CallScreen(uuid: uuid, number: c.num, name: nil, state: c.state, incoming: c.isIncoming, sub: c.sub)
         s.number = c.num
         s.name = model.name(for: c.num) ?? (model.useAndroidNames ? c.name : nil)
-        s.state = c.state
+        // Answered here and the Android phone has not confirmed yet: the in-call layout, "Connecting…", not Accept again.
+        s.state = c.state == "ringing" && answeredHere.contains(uuid) ? "connecting" : c.state
         s.sub = c.sub
         s.held = c.state == "holding"
         if c.state == "active", s.connectedAt == nil { s.connectedAt = c.since.map { Date(millis: $0) } ?? Date() }
@@ -879,6 +880,12 @@ extension CallController {
             answers.answered(cid)
         }
         updateScreen(uuid, force: true)   // the answered call takes the screen (call waiting: not the held one)
+        // Up at once (from the Dynamic Island or the lock screen too), not after the Android phone reports it active.
+        // Only for a call still here: a mirrored answer can land after the call was already hung up.
+        if model.callScreen?.uuid == uuid {
+            model.callScreenDismissed = false
+            model.showCallScreen = true
+        }
     }
 
     func performEnd(_ uuid: UUID) {

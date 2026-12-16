@@ -316,6 +316,7 @@ struct CallStatusText: View {
 
     private func status(at now: Date) -> String {
         switch call.state {
+        case "connecting" where call.incoming: String(localized: "Connecting…")   // answered, the Android phone picking up
         case "dialing", "connecting": String(localized: "calling…")
         case "ringing": String(localized: "Incoming call")
         case "holding": String(localized: "On hold")
