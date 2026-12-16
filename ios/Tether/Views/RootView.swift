@@ -313,7 +313,7 @@ private struct CallBottomAccessory: View {
                 model.showCallScreen = true
             } label: {
                 HStack(spacing: compact ? 8 : 10) {
-                    Avatar(name: displayName(call), photo: model.photo(for: call.number), size: compact ? 24 : 32)
+                    Avatar(name: displayName(call), photo: model.photo(for: call.number), size: Self.avatarSize)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(displayName(call) + (extra > 0 ? "  +\(extra)" : ""))
                             .font(compact ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
@@ -360,13 +360,12 @@ private struct CallBottomAccessory: View {
             }
         }
         .padding(.horizontal, compact ? 10 : 14)
-        .animation(.smooth, value: compact)
         .matchedTransitionSource(id: Self.transitionID, in: transition)
     }
 
     private func remoteRow(_ call: CallInfo, extra: Int) -> some View {
         HStack(spacing: compact ? 8 : 12) {
-            Avatar(name: model.displayName(call.num), photo: model.photo(for: call.num), size: compact ? 24 : 32)
+            Avatar(name: model.displayName(call.num), photo: model.photo(for: call.num), size: Self.avatarSize)
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.displayName(call.num) + (extra > 0 ? "  +\(extra)" : ""))
                     .font(compact ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
@@ -403,14 +402,18 @@ private struct CallBottomAccessory: View {
         .padding(.horizontal, compact ? 10 : 14)
     }
 
+    /// Avatar and button sizes are the same in both placements: the system morphs the accessory between them, and
+    /// sizes animating inside that morph drew the glyphs away from their circles.
+    private static let avatarSize: CGFloat = 28
+
     /// A small filled circle with a white glyph: sized to sit inside the accessory capsule, never over its edge.
     private func glyphButton(_ symbol: String, fill: Color, label: LocalizedStringKey, id: String,
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: compact ? 13 : 15, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: compact ? 28 : 34, height: compact ? 28 : 34)
+                .frame(width: 30, height: 30)
                 .background(fill, in: .circle)
                 .contentShape(.circle)
         }

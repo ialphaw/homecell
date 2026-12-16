@@ -410,12 +410,14 @@ struct RoundFace: View {
     var body: some View {
         Image(systemName: icon)
             .font(.system(size: 28, weight: .regular))
-            .symbolReplaceTransition()
+            // A plain crossfade, as in Phone: the symbol replace effect collapsed the glyph into its slash and drew it
+            // back from the corner.
+            .contentTransition(.opacity)
             .foregroundStyle(on ? Color.black : Color.white)
             .frame(width: 78, height: 78)
-            .background {
-                if on { Circle().fill(.white).transition(.scale(scale: 0.85).combined(with: .opacity)) }
-            }
+            // The same views on and off (only values change): switching the glass on and off by branching rebuilt
+            // the symbol, which blinked out and slid back in from the corner.
+            .background(Circle().fill(.white).scaleEffect(on ? 1 : 0.85).opacity(on ? 1 : 0))
             .callGlass(in: Circle(), visible: !on)
             .contentShape(Circle())
             .animation(.snappy(duration: 0.12), value: on)
@@ -438,19 +440,13 @@ extension View {
         if #available(iOS 17.0, *) { self.sensoryFeedback(.selection, trigger: trigger) } else { self }
     }
 
-    /// Morphs one SF Symbol into the next (speaker.wave.2 → wave.3, mic → mic.slash) on iOS 17+.
-    @ViewBuilder func symbolReplaceTransition() -> some View {
-        if #available(iOS 17.0, *) { self.contentTransition(.symbolEffect(.replace)) } else { self }
-    }
-
-    /// Liquid Glass on iOS 26, a translucent white fill before it.
+    /// Liquid Glass on iOS 26, a translucent white fill before it. `visible` switches it off without changing the
+    /// view's identity (so what it wraps is not rebuilt).
     @ViewBuilder func callGlass<S: Shape>(in shape: S, visible: Bool = true) -> some View {
-        if !visible {
-            self
-        } else if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: shape)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(visible ? .regular : .identity, in: shape)
         } else {
-            self.background(.white.opacity(0.16), in: shape)
+            self.background(.white.opacity(visible ? 0.16 : 0), in: shape)
         }
     }
 }

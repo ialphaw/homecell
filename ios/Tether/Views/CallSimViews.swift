@@ -37,16 +37,17 @@ struct CallSimSection: View {
 }
 
 /// A call tapped while another is going on (RootView): end the current call and place this one, or keep the current call.
+/// An alert, centred and modal: a dialog popover had no anchor here and let taps through to other rows.
 struct BusyDialQuestion: ViewModifier {
     @Environment(\.appModel) private var model
     @Environment(\.router) private var router
 
     func body(content: Content) -> some View {
         let req = router.busyDial
-        content.confirmationDialog(
+        content.alert(
             req.map { String(localized: "End your call and call \(model.name(for: $0.number) ?? model.formatted($0.number))?") } ?? "",
             isPresented: Binding(get: { req != nil }, set: { if !$0 { router.busyDial = nil } }),
-            titleVisibility: .visible, presenting: req
+            presenting: req
         ) { r in
             Button("End & Call", role: .destructive) { model.endAllAndDial(r.number, sub: r.sub) }
                 .accessibilityIdentifier("busyDial.endAndCall")

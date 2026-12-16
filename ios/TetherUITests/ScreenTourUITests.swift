@@ -227,6 +227,25 @@ final class MotionTourUITests: TetherUITestCase {
         mark("end")
     }
 
+    /// The call bar while pages with no tab bar push and pop (a conversation, a contact), then the call screen's buttons.
+    func testMotionCallBarNav() {
+        launch(["-TetherDemoCall", "-TetherDemoBanner", "-TetherDemoMessages"], animated: true); sleep(4)
+        if element("incall.hide").waitForExistence(timeout: 2) { element("incall.hide").tap(); sleep(2) }
+        step("bar-thread-push") { tapIfThere(conversation(1)) }
+        step("bar-thread-pop") { goBack() }
+        step("bar-tab-contacts") { tapIfThere(app.tabBars.buttons["Contacts"]) }
+        step("bar-contact-push") { tapIfThere(element("contact.2")) }
+        step("bar-contact-pop") { goBack() }
+        step("bar-return") { tapIfThere(element("call.return")) }
+        for id in ["mute", "contacts"] {
+            step("btn-\(id)") { tapIfThere(element("incall.\(id)")) }
+            if id == "contacts" { step("btn-return") { tapIfThere(element("call.return")) } }
+        }
+        step("btn-keypad") { tapIfThere(element("incall.keypad")) }
+        step("btn-keypad-hide") { tapIfThere(element("incall.keypad.hide")) }
+        mark("end")
+    }
+
     func testMotionCall() {
         launch(["-TetherDemoCall", "-TetherDemoDialing"], animated: true); sleep(4)
         mark("call-dialing-idle"); sleep(2)

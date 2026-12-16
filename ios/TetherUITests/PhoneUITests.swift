@@ -93,6 +93,16 @@ final class PhoneUITests: TetherUITestCase {
         tap(scrollTo(element("recent.call.2")))
         wait(element("busyDial.endAndCall"), "a call tapped during a call started without asking")
         XCTAssertFalse(element("incall.end").exists, "a second call screen opened before the owner chose")
+        // The question names the number tapped last, each time.
+        for row in [2, 3] {
+            if row != 2 { tap(scrollTo(element("recent.call.\(row)"))) }
+            let name = element("recent.\(row)").staticTexts.firstMatch.label
+            let alert = wait(app.alerts.firstMatch)
+            XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", name)).count > 0,
+                          "the question does not name \(name), the call tapped")
+            tap(alert.buttons["Cancel"])
+            XCTAssertFalse(alert.waitForExistence(timeout: 1), "Cancel did not close the question")
+        }
     }
 
     func testPhoneButtonDialsTheCall() {

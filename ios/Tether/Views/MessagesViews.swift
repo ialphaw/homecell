@@ -10,6 +10,8 @@ struct MessagesView: View {
     @Environment(\.router) private var router
     @State private var search = ""
     @State private var path: [Int64] = []
+    /// The tab bar is away inside a conversation; changed with an animation as the path changes (see the toolbar).
+    @State private var inConversation = false
     @State private var composing = false
     @State private var composeTo = ""
     @State private var deleting: Conversation?
@@ -179,7 +181,11 @@ struct MessagesView: View {
             .refreshable { model.requestSync() }
             .navigationTitle(filter == .unread ? LocalizedStringKey("Unread") : LocalizedStringKey("Messages"))
             .navigationBarTitleDisplayMode(.large)
-            .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
+            // Like Messages: no tab bar inside a conversation (it sat under the composer and the keyboard). Keyed on the
+            // path, not set by the conversation: a pop then brings the tab bar (and the call bar on it) back as it
+            // starts, instead of both jumping in after the conversation has slid away.
+            .toolbar(selecting || inConversation ? .hidden : .automatic, for: .tabBar)
+            .onChangeCompat(of: path.isEmpty) { empty in withAnimation(.smooth) { inConversation = !empty } }
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     if selecting {
@@ -496,8 +502,6 @@ struct ThreadView: View {
             }
         }
         .navigationBarBackButtonHidden(selecting)
-        // Like Messages: no tab bar inside a conversation (it sat under the composer and the keyboard).
-        .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {

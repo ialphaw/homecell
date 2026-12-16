@@ -273,7 +273,6 @@ struct ContactDetailView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .tabBar)
         .accessibilityIdentifier("contact.detail")
         .confirmationDialog(contact.name, isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("Block Contact", role: .destructive) { for p in contact.phones { model.setBlocked(p.n, true) } }
