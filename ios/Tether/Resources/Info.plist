@@ -41,6 +41,14 @@
 	<true/>
 	<key>TetherCommunicationNotifications</key>
 	<string>$(TETHER_COMM_NOTIFICATIONS)</string>
+	<!-- ATS rejects the self-hosted relay's self-signed IP certificate before the app's pin check runs, and ATS
+	     exceptions cannot name an IP address. Every relay request is still verified in code: the system trust for
+	     the Cloudflare relay, the exact certificate pin for a self-hosted one (RelayPinning). -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Tether connects to your Android phone over Bluetooth to bring its calls and messages to this iPhone.</string>
 	<key>NSContactsUsageDescription</key>

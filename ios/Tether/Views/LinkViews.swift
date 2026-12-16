@@ -50,6 +50,12 @@ struct LinkView: View {
                             LinkSettingsRow(title: "Internet & VPN", symbol: "network", tint: .blue)
                         }
                         .accessibilityIdentifier("link.internet")
+                        if model.identity.relay != nil {
+                            NavigationLink(value: LinkPage.relay) {
+                                LinkSettingsRow(title: "Relay", symbol: "antenna.radiowaves.left.and.right", tint: .teal)
+                            }
+                            .accessibilityIdentifier("link.relay")
+                        }
                         NavigationLink(value: LinkPage.phoneTools) {
                             LinkSettingsRow(title: "Phone Tools", symbol: "wrench.and.screwdriver.fill", tint: .orange)
                         }
@@ -131,6 +137,8 @@ struct LinkView: View {
             PhoneToolsSettingsView()
         case .notifications:
             NotificationsSettingsView()
+        case .relay:
+            RelayServerSettingsView()
         case .callAudio:
             CallAudioSettingsView()
         case .advanced:
@@ -161,6 +169,7 @@ private enum LinkPage: Hashable {
     case internet
     case phoneTools
     case notifications
+    case relay
     case callAudio
     case advanced
 }
@@ -415,6 +424,26 @@ private struct PhoneToolsSettingsView: View {
             }
         }
         .navigationTitle("Phone Tools")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct RelayServerSettingsView: View {
+    @Environment(\.appModel) private var model
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Relay connection", value: model.relaySocketConnected
+                    ? String(localized: "Connected") : String(localized: "Not connected"))
+                Toggle(isOn: Binding(get: { model.useTestRelay }, set: { model.useTestRelay = $0 })) {
+                    Text("Iran relay (test)")
+                    Text("Same room through the self-hosted relay. Switch it on the Android phone too.")
+                }
+                .accessibilityIdentifier("link.relay.testRelay")
+            }
+        }
+        .navigationTitle("Relay")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -685,11 +714,6 @@ private struct RelaySettingsSection: View {
                 ? String(localized: "Connected") : String(localized: "Not connected"))
             LabeledContent("A52 online", value: model.linkState.isConnected
                 ? String(localized: "Yes") : String(localized: "No"))
-            Toggle(isOn: Binding(get: { model.useTestRelay }, set: { model.useTestRelay = $0 })) {
-                Text("Iran relay (test)")
-                Text("Same room through the self-hosted relay. Switch it on the Android phone too.")
-            }
-            .accessibilityIdentifier("link.relay.testRelay")
             Toggle("WebRTC call audio", isOn: Binding(
                 get: { model.webrtcCallAudio },
                 set: { model.webrtcCallAudio = $0 }
