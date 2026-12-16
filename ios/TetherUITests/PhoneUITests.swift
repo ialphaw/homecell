@@ -76,11 +76,30 @@ final class PhoneUITests: TetherUITestCase {
         XCTAssertTrue(element("recent.0").exists, "cancelling the question cleared Recents")
     }
 
-    func testTappingACallDialsIt() {
+    func testTappingACallOpensTheContact() {
         launch()
         openTab("Recents")
         tap(scrollTo(element("recent.1")))
-        wait(element("incall.end"), "tapping a call in Recents did not open the call screen")
+        wait(element("contact.detail"), "tapping a saved contact's call in Recents did not open the contact card")
+        XCTAssertFalse(element("incall.end").exists, "tapping a call in Recents started a call")
+    }
+
+    func testCallingDuringACallAsksFirst() {
+        launch()
+        openTab("Recents")
+        tap(scrollTo(element("recent.call.1")))
+        wait(element("incall.end"))
+        tap(element("incall.hide"))
+        tap(scrollTo(element("recent.call.2")))
+        wait(element("busyDial.endAndCall"), "a call tapped during a call started without asking")
+        XCTAssertFalse(element("incall.end").exists, "a second call screen opened before the owner chose")
+    }
+
+    func testPhoneButtonDialsTheCall() {
+        launch()
+        openTab("Recents")
+        tap(scrollTo(element("recent.call.1")))
+        wait(element("incall.end"), "the phone button in Recents did not open the call screen")
         XCTAssertEqual(element("incall.status").label, "calling…")
         wait(text("Daniel Brooks"))
     }

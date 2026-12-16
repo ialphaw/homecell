@@ -28,10 +28,11 @@ final class CallScreenUITests: TetherUITestCase {
     func testCallEndedNoticeHugsItsText() {
         launch(["-TetherDemoCall"])
         tap(element("incall.end"))
-        let toast = wait(element("toast.notice"), "no Call ended notice")
+        // Read the frame at once: the notice goes away after a few seconds, and a screenshot first could outlast it.
+        let frame = wait(element("toast.notice"), "no Call ended notice").frame
+        XCTAssertLessThan(frame.width, app.frame.width * 0.6, "the notice spans the screen: \(frame)")
+        XCTAssertEqual(frame.midX, app.frame.midX, accuracy: 2, "the notice is not centred")
         captureScreenshot("call-ended-notice")
-        XCTAssertLessThan(toast.frame.width, app.frame.width * 0.6, "the notice spans the screen: \(toast.frame)")
-        XCTAssertEqual(toast.frame.midX, app.frame.midX, accuracy: 2, "the notice is not centred")
     }
 
     func testDialingCallHoldIsOff() {

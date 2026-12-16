@@ -134,6 +134,15 @@ final class Router {
         let number: String
     }
 
+    /// A call tapped while another is going on: the dialog of `BusyDialQuestion` (End & Call, or Cancel).
+    var busyDial: BusyDial?
+
+    struct BusyDial: Identifiable, Equatable {
+        let id = UUID()
+        let number: String
+        let sub: Int?
+    }
+
     /// A pairing link (`tether://pair?c=…`, the Android phone's QR code opened from the Camera app) waiting for
     /// the owner's tap ("Pair with …?").
     var pairRequest: PairRequest?

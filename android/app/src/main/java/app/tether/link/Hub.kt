@@ -1621,11 +1621,24 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         /** Audio control lock (a ReentrantLock so the ring path can give up waiting for it). */
         private val lock = java.util.concurrent.locks.ReentrantLock()
 
-        /** A client answered, dialed or asked to move the call to itself. */
+        /**
+         * A client answered, dialed or asked to move the call to itself. An explicit claim lifts a give-back after
+         * 15 s of silence ([givenBack]): "Move here" on the iPhone did nothing until every call had ended, and a call
+         * dialed from the iPhone meanwhile stayed on the Android phone too (2026-12-16).
+         */
         fun claim(c: Connection) {
             c.lastAction = SystemClock.elapsedRealtime()
-            lock.lock(); try { owner = c; claimedKey = keyOf(c); claimedAt = c.lastAction } finally { lock.unlock() }
-            audioCtl.execute { reconcile() }
+            var lifted = false
+            lock.lock(); try {
+                owner = c; claimedKey = keyOf(c); claimedAt = c.lastAction
+                if (givenBack && !helper.audioBlocked()) {
+                    givenBack = false
+                    lifted = true
+                    LinkLog.add("call audio: ${c.name} took the call back after the silence hand-back: bridged again")
+                }
+            } finally { lock.unlock() }
+            // Same owner as before: reconcile alone would not re-announce, and clients would keep "On … · Move here".
+            audioCtl.execute { reconcile(); if (lifted) { broadcastCalls(); pushStatus() } }
         }
 
         /**

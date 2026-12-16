@@ -363,6 +363,9 @@
 "Ask every time" = "Her seferinde sor";
 "Calls from Contacts, Favourites, Messages, links and Shortcuts go out on this SIM. The Keypad starts on it, and Recents calls back on the SIM the call used. Phone's default: the SIM chosen in your conversation with that number, else the Android phone's default for calls." = "Kişiler, Favoriler, Mesajlar, bağlantılar ve Kestirmeler'den yapılan aramalar bu SIM ile yapılır. Tuş Takımı bu SIM ile açılır; Son Aramalar ise aramanın yapıldığı SIM ile geri arar. Telefonun varsayılanı: o numarayla olan sohbette seçilen SIM, yoksa Android telefonun aramalar için varsayılan SIM'i.";
 "Choose the SIM for this call." = "Bu arama için SIM seçin.";
+"End your call and call %@?" = "Görüşme bitirilip %@ aransın mı?";
+"End & Call" = "Bitir ve Ara";
+"You're already on a call." = "Zaten bir görüşmedesiniz.";
 "Relay" = "Relay";
 "Relay connection" = "Relay connection";
 "Not connected" = "Not connected";

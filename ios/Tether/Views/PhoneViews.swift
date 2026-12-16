@@ -20,6 +20,16 @@ struct RecentsView: View {
         if let sub = e.sub { model.dial(e.num, sub: sub) } else { model.call(e.num) }
     }
 
+    /// A tap on a call: the contact's card when the number is saved, else Number Details (calling is the phone button).
+    private func openDetails(_ number: String) {
+        if let contact = model.contact(for: number) {
+            contactToOpen = contact
+        } else {
+            detailsNumber = number
+            showingNumberDetails = true
+        }
+    }
+
     private func message(_ num: String) {
         Router.shared.tab = .messages
         if let t = model.thread(for: num) { Router.shared.openThread = t } else { Router.shared.compose(to: num) }
@@ -67,22 +77,19 @@ struct RecentsView: View {
                                     .accessibilityIdentifier("recent.\(group.id)")
                             } else {
                                 HStack(spacing: 8) {
-                                    Button { callBack(group.newest) } label: { rowContent(group) }
+                                    Button { openDetails(group.number) } label: { rowContent(group) }
                                         .buttonStyle(.plain)
                                         .accessibilityIdentifier("recent.\(group.id)")
-                                    Button {
-                                        detailsNumber = group.number
-                                        showingNumberDetails = true
-                                    } label: {
-                                        Image(systemName: "info.circle")
+                                    Button { callBack(group.newest) } label: {
+                                        Image(systemName: "phone.fill")
                                             .font(.body)
-                                            .frame(width: 32, height: 44)
+                                            .frame(width: 36, height: 44)
                                             .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.borderless)
                                     .tint(Color.accentColor)
-                                    .accessibilityLabel(Text("Number Details"))
-                                    .accessibilityIdentifier("recent.info.\(group.id)")
+                                    .accessibilityLabel(Text("Call"))
+                                    .accessibilityIdentifier("recent.call.\(group.id)")
                                 }
                             }
                         }

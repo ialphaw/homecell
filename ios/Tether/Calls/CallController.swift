@@ -303,6 +303,19 @@ final class CallController: NSObject {
     }
 
     var hasCalls: Bool { !uuids.isEmpty || pendingOutgoing != nil }
+    /// A call going on here or with its audio somewhere else ("On … · Move here"): a new call asks first.
+    var hasLiveCall: Bool { hasCalls || !remote.isEmpty }
+
+    /// "End & Call": ends every call, ours through CallKit, one on another client by telling the Android phone.
+    func endAll() {
+        for uuid in Array(uuids.values) { end(uuid) }
+        if let p = pendingOutgoing { end(p) }
+        for cid in Array(remote.keys) {
+            remote[cid] = nil
+            hungUp.hungUp(cid)
+            model.send(MsgType.callEnd, CallRef(cid: cid))
+        }
+    }
 
     // MARK: from the Android phone
 

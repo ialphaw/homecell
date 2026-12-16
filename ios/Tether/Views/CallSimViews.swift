@@ -36,6 +36,27 @@ struct CallSimSection: View {
     }
 }
 
+/// A call tapped while another is going on (RootView): end the current call and place this one, or keep the current call.
+struct BusyDialQuestion: ViewModifier {
+    @Environment(\.appModel) private var model
+    @Environment(\.router) private var router
+
+    func body(content: Content) -> some View {
+        let req = router.busyDial
+        content.confirmationDialog(
+            req.map { String(localized: "End your call and call \(model.name(for: $0.number) ?? model.formatted($0.number))?") } ?? "",
+            isPresented: Binding(get: { req != nil }, set: { if !$0 { router.busyDial = nil } }),
+            titleVisibility: .visible, presenting: req
+        ) { r in
+            Button("End & Call", role: .destructive) { model.endAllAndDial(r.number, sub: r.sub) }
+                .accessibilityIdentifier("busyDial.endAndCall")
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You're already on a call.")
+        }
+    }
+}
+
 /// "Ask every time": which SIM, before the call starts (RootView). Lists the SIMs by name.
 struct CallSimQuestion: ViewModifier {
     @Environment(\.appModel) private var model

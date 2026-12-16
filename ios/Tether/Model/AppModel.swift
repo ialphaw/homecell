@@ -879,7 +879,24 @@ final class AppModel {
     }
 
     func dial(_ number: String, sub: Int?) {
+        // A second call never starts by itself from a tap on a contact: the owner chooses (BusyDialQuestion).
+        if calls.hasLiveCall {
+            Router.shared.busyDial = Router.BusyDial(number: number, sub: sub)
+            return
+        }
         calls.startOutgoing(number: number, sub: sub)
+    }
+
+    /// "End & Call": ends every call, then places [number] once they are gone (or after 6 s, whatever is left).
+    func endAllAndDial(_ number: String, sub: Int?) {
+        calls.endAll()
+        Task { @MainActor [weak self] in
+            for _ in 0..<30 {
+                guard let self, self.calls.hasLiveCall else { break }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            self?.calls.startOutgoing(number: number, sub: sub)
+        }
     }
 
     func addContact(name: String, phones: [Phone], emails: [String]) {
