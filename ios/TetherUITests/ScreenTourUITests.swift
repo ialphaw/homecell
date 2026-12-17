@@ -255,6 +255,10 @@ final class MotionTourUITests: TetherUITestCase {
                 if e.waitForExistence(timeout: 6) { e.press(forDuration: 0.8) }
             }
         }
+        step("hold-digit") {
+            let e = element("dtmf.5")
+            if e.waitForExistence(timeout: 6) { e.press(forDuration: 0.8) }
+        }
         mark("end")
     }
 

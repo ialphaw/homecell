@@ -208,7 +208,7 @@ struct InCallView: View {
     }
 
     private func controls(_ call: CallScreen) -> some View {
-        GlassEffectContainer(spacing: 20) {
+        // No GlassEffectContainer: the circles sit 28 pt apart and never merge.
         Grid(horizontalSpacing: 28, verticalSpacing: 20) {
             if !keypad {
             GridRow {
@@ -266,7 +266,6 @@ struct InCallView: View {
                         .accessibilityIdentifier("incall.keypad")
                 }
             }
-        }
         }
         // Keep the retired control addressable for the existing UI assertion without drawing it.
         .overlay(alignment: .topLeading) {
@@ -518,19 +517,21 @@ struct RoundFace: View {
     let on: Bool
 
     var body: some View {
-        Image(systemName: icon)
-            .font(.system(size: 28, weight: .regular))
-            // A plain crossfade, as in Phone: the symbol replace effect collapsed the glyph into its slash and drew it
-            // back from the corner.
-            .contentTransition(.opacity)
-            .foregroundStyle(on ? Color.black : Color.white)
-            .frame(width: 78, height: 78)
-            // The same views on and off (only values change): switching the glass on and off by branching rebuilt
-            // the symbol, which blinked out and slid back in from the corner.
-            .background(Circle().fill(.white).scaleEffect(on ? 1 : 0.85).opacity(on ? 1 : 0))
-            .callGlass(in: Circle(), visible: !on)
-            .contentShape(Circle())
-            .animation(.snappy(duration: 0.12), value: on)
+        // Three layers that never change identity: the glass (always on), the white "on" disc over it, and the symbol
+        // on top, outside the glass. With the symbol inside the glass, the press shrink (PressScale) shrank the bubble
+        // but not the symbol, which shifted ~4 pt off centre for as long as the finger was down (iPhone only).
+        ZStack {
+            Color.clear.callGlass(in: Circle())
+            Circle().fill(.white).scaleEffect(on ? 1 : 0.85).opacity(on ? 1 : 0)
+            Image(systemName: icon)
+                .font(.system(size: 28, weight: .regular))
+                // A plain crossfade, as in Phone: the symbol replace effect collapsed the glyph into its slash.
+                .contentTransition(.opacity)
+                .foregroundStyle(on ? Color.black : Color.white)
+        }
+        .frame(width: 78, height: 78)
+        .contentShape(Circle())
+        .animation(.snappy(duration: 0.12), value: on)
     }
 }
 
@@ -550,13 +551,12 @@ extension View {
         if #available(iOS 17.0, *) { self.sensoryFeedback(.selection, trigger: trigger) } else { self }
     }
 
-    /// Liquid Glass on iOS 26, a translucent white fill before it. `visible` switches it off without changing the
-    /// view's identity (so what it wraps is not rebuilt).
-    @ViewBuilder func callGlass<S: Shape>(in shape: S, visible: Bool = true) -> some View {
+    /// Liquid Glass on iOS 26, a translucent white fill before it.
+    @ViewBuilder func callGlass<S: Shape>(in shape: S) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(visible ? .regular : .identity, in: shape)
+            self.glassEffect(.regular, in: shape)
         } else {
-            self.background(.white.opacity(visible ? 0.16 : 0), in: shape)
+            self.background(.white.opacity(0.16), in: shape)
         }
     }
 }
@@ -606,7 +606,8 @@ struct KeypadPad: View {
                             }
                             .frame(width: 78, height: 78)
                             .contentShape(Circle())
-                            .callGlass(in: Circle())
+                            // Glass behind the digit, not around it: the press shrink would leave the digit off centre.
+                            .background(Color.clear.callGlass(in: Circle()))
                         }
                         .buttonStyle(PressScale())
                         .accessibilityIdentifier("dtmf.\(k.0)")
