@@ -302,7 +302,7 @@ struct InCallView: View {
             if call.answers.contains(.holdAndAnswer) {
                 Spacer(minLength: 12)
                 labelled(CallButton(color: .green, icon: "phone.fill") { model.calls.answerWaiting(call.uuid, endingOthers: false) }
-                    .overlay(alignment: .topTrailing) { answerBadge("pause.fill", Color(white: 0.3)) }
+                    .overlay(alignment: .topTrailing) { answerBadge("pause.fill", Color.gray.mix(with: .black, by: 0.6)) }
                     .accessibilityLabel(Text("Hold & Accept"))
                     .accessibilityIdentifier("incall.holdAccept"), String(localized: "Hold & Accept"))
             }

@@ -1,5 +1,9 @@
 {
   "messages": {
+    "rtc": {
+      "core": [{"file": "android/core/src/test/java/app/tether/core/ContractTest.kt", "tests": ["everyTypeIsInTheSpecAndHasAFixture", "everyBodyTheA54ReceivesParses"]}],
+      "ios": [{"file": "ios/TetherCore/Tests/TetherCoreTests/ContractTests.swift", "tests": ["testEveryBodyTheIPhoneReceivesDecodes", "testEveryBodyTheIPhoneSendsEncodesAsTheFixture"]}]
+    },
     "ping": {
       "android": [{"file": "android/app/src/test/java/app/tether/hub/HubSyncTest.kt", "tests": ["pingIsAnsweredWithItsTimestamp"]}],
       "client": [{"file": "android/client/src/test/java/app/tether/client/SessionTest.kt", "tests": ["pingIsAnsweredAndTheRoundTripMeasured"]}],
@@ -292,6 +296,9 @@
     }
   },
   "activities": {
+    "app:app.tether.ui.RelayActivity": [
+      {"file": "android/app/src/test/java/app/tether/screens/RelayActivityTest.kt", "tests": ["relayUpdatesKeepBothInputViewsAndTheirValues", "storedPushStatusIsLocalizedAtRenderTime", "creatingASecondRoomRequiresConfirmationThatThePairingQrChanges"]}
+    ],
     "app:app.tether.ui.MainActivity": [
       {"file": "android/app/src/test/java/app/tether/screens/EveryScreenOpensTest.kt", "tests": ["english", "persian", "turkish"]},
       {"file": "android/app/src/test/java/app/tether/screens/PhoneMainScreenTest.kt", "tests": ["setupStartsWithPermissionsAndRequestsThem", "homeShowsStatusThisPhoneAndOpensAllSubScreens"]}

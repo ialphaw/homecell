@@ -542,7 +542,8 @@ struct Avatar: View {
                         LinearGradient(colors: [Color("AccentColor").opacity(0.84), Color("AccentColor")],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                     case .monogram:
-                        LinearGradient(colors: [Color(white: 0.62), Color(white: 0.42)], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(colors: [Color.gray.mix(with: .white, by: 0.25), Color.gray.mix(with: .black, by: 0.2)],
+                                       startPoint: .top, endPoint: .bottom)
                     }
                     let glyph = style == .monogram ? Color.white : Color(.systemBackground)
                     if let text = AvatarImage.initials(name) {

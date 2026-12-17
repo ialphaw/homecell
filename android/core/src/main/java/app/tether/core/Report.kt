@@ -201,6 +201,6 @@ class ProblemReport(
                 .format(java.time.Instant.ofEpochMilli(epochMs).atZone(zone))
 
         /** The `App:` value. */
-        fun appLine(versionName: String, versionCode: Long, which: String) = "Tether $versionName ($versionCode) · $which"
+        fun appLine(versionName: String, versionCode: Long, which: String) = "Homecell $versionName ($versionCode) · $which"
     }
 }
