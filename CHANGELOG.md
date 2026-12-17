@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.0 — 2026-12-17
+
 The first Homecell release: Tether 1.3.8 forked, renamed and rebuilt for one owner's two phones (an Android phone with
 the SIM at home, an iPhone away from it) talking over the internet.
 
