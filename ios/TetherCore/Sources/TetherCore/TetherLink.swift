@@ -497,6 +497,9 @@ public final class TetherLink: NSObject {
     private var restartsOnOpenConnection = 0
 
     private func failAndRetry(_ reason: String) {
+        if store.relay != nil && reason.localizedCaseInsensitiveContains("stalled") {
+            ProblemLog.shared.record(.warn, code: "relay.stall", message: "relay session recovered after a stall")
+        }
         delegate?.link(self, didFail: reason)
         if store.relay != nil {
             let retryAt = recordRelayFailure()
@@ -916,6 +919,7 @@ public final class TetherLink: NSObject {
         relayHandshakeItem?.cancel(); relayHandshakeItem = nil
         relayPeerIsUp = false
         guard let url = config.webSocketURL else {
+            ProblemLog.shared.record(.error, code: "relay.connect_failed", message: "relay WebSocket URL is invalid")
             delegate?.link(self, didFail: "invalid relay WebSocket URL")
             state = .searching
             scheduleRelayReconnect(at: recordRelayFailure())
@@ -1039,6 +1043,12 @@ public final class TetherLink: NSObject {
 
     private func relaySocketEnded(_ socket: URLSessionWebSocketTask, generation: UInt64, reason: String) {
         guard isCurrentRelaySocket(socket, generation: generation) else { return }
+        let status = (socket.response as? HTTPURLResponse)?.statusCode
+        if status == 401 || reason.contains("401") {
+            ProblemLog.shared.record(.error, code: "relay.auth", message: "relay rejected client credentials")
+        } else {
+            ProblemLog.shared.record(.error, code: "relay.connect_failed", message: "relay WebSocket connection failed")
+        }
         let retryAt = recordRelayFailure()
         relayHandshakeItem?.cancel(); relayHandshakeItem = nil
         relayPeerIsUp = false
@@ -1070,6 +1080,9 @@ public final class TetherLink: NSObject {
     }
 
     private func reconnectRelayImmediately(_ reason: String) {
+        if reason.localizedCaseInsensitiveContains("stalled") {
+            ProblemLog.shared.record(.warn, code: "relay.stall", message: "relay session recovered after a stall")
+        }
         relayRetryItem?.cancel(); relayRetryItem = nil
         if transport == "relay", handshake != nil { _ = recordRelayFailure() }
         resetSession(reason: reason)

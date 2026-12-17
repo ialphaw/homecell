@@ -3,6 +3,7 @@ package app.tether.relay
 import android.os.SystemClock
 import app.tether.link.LinkLog
 import app.tether.link.Transport
+import app.tether.report.ProblemLog
 import java.util.LinkedHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
@@ -22,6 +23,7 @@ class RelayClient(
     private val schedule: (delayMs: Long, block: () -> Unit) -> Unit,
     private val log: (String) -> Unit = LinkLog::add,
     private val onSignal: (JSONObject) -> Unit = {},
+    private val problemLog: ProblemLog? = null,
 ) {
     @Volatile var connected: Boolean = false
         private set
@@ -205,6 +207,7 @@ class RelayClient(
                     }
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                         logRelay("relay: closed $code $reason", config)
+                        if (code != 1000 && synchronized(lock) { running }) problemLog?.record("warn", "relay.connect_failed", "relay WebSocket closed unexpectedly")
                         handleSocketEnd(webSocket, run)
                     }
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -212,11 +215,19 @@ class RelayClient(
                             "relay: failed ${t.javaClass.simpleName}: ${t.message} (HTTP ${response?.code ?: "-"})",
                             config,
                         )
+                        val code = when {
+                            response?.code == 401 -> "relay.auth"
+                            t.message.orEmpty().contains("pong", ignoreCase = true) -> "relay.stall"
+                            else -> "relay.connect_failed"
+                        }
+                        val message = if (response?.code != null) "relay WebSocket HTTP ${response.code}" else "relay WebSocket connection failed"
+                        problemLog?.record("warn", code, message)
                         handleSocketEnd(webSocket, run)
                     }
                 })
             } catch (e: Exception) {
                 logRelay("relay: connect threw ${e.javaClass.simpleName}: ${e.message}", config)
+                problemLog?.record("warn", "relay.connect_failed", "relay WebSocket connection failed")
                 if (running && lifecycle == run) {
                     retryDelay = backoffMs(reconnectAttempt)
                     reconnectAttempt++
@@ -366,6 +377,7 @@ class RelayClient(
         val sent = frame.optBoolean("sent")
         val status = frame.optInt("status")
         val reason = frame.optString("reason").takeIf { it.isNotEmpty() }
+        if (!sent && reason != "foreground") problemLog?.record("warn", "push.failed", "Bark push not sent (HTTP $status)")
         store.lastPush = RelayPushResult(System.currentTimeMillis(), sent, status, reason)
         notifyListeners()
         result?.invoke(sent, status)

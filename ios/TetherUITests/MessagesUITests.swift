@@ -68,6 +68,21 @@ final class MessagesUITests: TetherUITestCase {
         wait(bubble(5), "a search hit did not open its conversation")
     }
 
+    /// As Messages searches: a contact's name finds their conversation once, not every message they sent; a word
+    /// in a text finds that message.
+    func testSearchingANameListsTheConversationOnceAndNotItsMessages() {
+        launch()
+        openMessages()
+        let field = app.searchFields.firstMatch
+        if !field.exists { app.swipeDown() }
+        tap(field)
+        field.typeText("Sara")
+        wait(element("searchConversation.1"), "a name did not find its conversation")
+        for id in 1...6 { XCTAssertFalse(element("searchHit.\(id)").exists, "message \(id) is listed for a name search") }
+        tap(element("searchConversation.1"))
+        wait(bubble(6), "a conversation hit did not open it")
+    }
+
     func testSearchWithoutHitsSaysNoResults() {
         launch()
         openMessages()
@@ -336,9 +351,14 @@ final class MessagesUITests: TetherUITestCase {
         openMessages()
         tap(conversation(1))
         let field = element("thread.composer")
+        XCTAssertFalse(element("thread.send").exists, "Send shows on an empty field")
         tap(field)
         field.typeText("UI test hello")
-        tap(element("thread.send"))
+        let send = wait(element("thread.send"))
+        // One line: the circle sits in the middle of the field, not on its top or bottom edge.
+        XCTAssertLessThanOrEqual(abs(send.frame.midY - field.frame.midY), 1.5,
+                                 "Send is off the field's middle: \(send.frame) vs \(field.frame)")
+        tap(send)
         wait(text("UI test hello"), "the sent text did not show")
         wait(text("Sending…"), "the sent text is not marked as sending")
     }
@@ -352,8 +372,10 @@ final class MessagesUITests: TetherUITestCase {
         tap(to)
         to.typeText("Dan")
         tap(element("compose.suggestion.+15550102"))
-        XCTAssertEqual(to.value as? String, "+15550102", "a suggestion did not fill in the number")
-        XCTAssertFalse(app.navigationBars["New message"].buttons["Send"].isEnabled, "Send is on without a message")
+        XCTAssertTrue(wait(element("compose.recipient")).label.contains("Daniel Brooks"), "a suggestion did not pick the contact")
+        XCTAssertFalse(element("compose.send").exists, "Send shows without a message")
+        tap(element("compose.recipient"))
+        XCTAssertEqual(wait(element("compose.to")).value as? String ?? "", "", "tapping the recipient did not clear it for a new one")
         tap(app.navigationBars["New message"].buttons["Cancel"])
         waitGone(app.navigationBars["New message"], "Cancel did not close the sheet")
     }

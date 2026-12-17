@@ -161,7 +161,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
     private fun rtcAudioPath(c: Connection): RtcAudioPath? {
         if (c.transport.label != "relay") return null
         return rtcAudioPaths.computeIfAbsent(c) {
-            RtcAudioPath(app, c, app.relayStore, app.relayHttp, forceTurn = { app.relayStore.turnOnlyAudio })
+            RtcAudioPath(app, c, app.relayStore, app.relayHttp, forceTurn = { app.relayStore.turnOnlyAudio }, problemLog = app.problemLog)
         }
     }
 
@@ -226,7 +226,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
 
     private fun audioPathSummary(c: Connection?, rxDroppedLate: Long): String {
         val rtc = c?.let { rtcAudioPaths[it]?.stats() }
-        return "path=${rtc?.path ?: "relay"} rtc_frames_tx=${rtc?.tx ?: 0} rtc_frames_rx=${rtc?.rx ?: 0} " +
+        return "route=${rtc?.route ?: "unknown"} path=${rtc?.path ?: "relay"} rtc_frames_tx=${rtc?.tx ?: 0} rtc_frames_rx=${rtc?.rx ?: 0} " +
             "relay_frames_tx=${c?.relayAudioTx ?: 0} relay_frames_rx=${c?.relayAudioRx ?: 0} " +
             "rtc_switches=${rtc?.switches ?: 0} rtc_rejected=${rtc?.rejected ?: 0} " +
             "rtc_restarts=${rtc?.restarts ?: 0} rtc_reconnects=${rtc?.reconnects ?: 0} " +
@@ -302,7 +302,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         }
         // Signal / network type changes reach the iPhone within ~2 s (several changes at once send one status).
         app.sims.watch { if (radioPushPending.compareAndSet(false, true)) work.schedule({ radioPushPending.set(false); runCatching { pushStatus() } }, 2, TimeUnit.SECONDS) }
-        work.scheduleWithFixedDelay({ runCatching { pushStatus(); watchdog() }.onFailure { Log.e(TAG, "watchdog", it) } }, 60, 60, TimeUnit.SECONDS)
+        work.scheduleWithFixedDelay({ runCatching { pushStatus(); watchdog(); app.problemUploader.maybeUpload() }.onFailure { Log.e(TAG, "watchdog", it) } }, 60, 60, TimeUnit.SECONDS)
         work.scheduleWithFixedDelay({ runCatching { stallCheck() } }, 5, 5, TimeUnit.SECONDS)
         work.scheduleWithFixedDelay({ runCatching { lePulse() } }, LinkPolicy.PULSE_EVERY_S, LinkPolicy.PULSE_EVERY_S, TimeUnit.SECONDS)
         pulseBurst()   // a restart drops the iPhone's session like an app close does
@@ -723,6 +723,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         smsRequests[localId] = request
         val dryRun = dry(c)
         val err = app.sms.send(m.b.optString("to"), m.b.optString("body"), sub, localId, dryRun)
+        if (err != null) app.problemLog.record("warn", "sms.send_failed", "SMS send failed")
         if (err != null || dryRun) {
             smsRequests.remove(localId, request)
             c.send(Message(T.SMS_RESULT, JSONObject().put("ok", err == null).put("state", if (err == null) "sent" else "failed")
@@ -764,7 +765,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             smsRequests[localId] = request
             val err = app.sms.send(s.to, s.body, s.sub, localId, dryRun)
             LinkLog.add("scheduled text due ${(System.currentTimeMillis() - s.at) / 1000} s ago: ${err ?: "handed to the network"}")
-            if (err != null) { smsRequests.remove(localId, request); app.scheduled.fail(s, err) }
+            if (err != null) { app.problemLog.record("warn", "sms.send_failed", "SMS send failed"); smsRequests.remove(localId, request); app.scheduled.fail(s, err) }
             else {
                 app.scheduled.remove(s.id)
                 work.schedule({ smsRequests.remove(localId, request) }, 10, TimeUnit.MINUTES)
@@ -779,6 +780,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         val request = smsRequests[localId] ?: return
         val results = if (delivery) request.parts.onDelivery(part == count - 1, error) else request.parts.onSent(part, count, error)
         for (result in results) {
+            if (result.error != null) app.problemLog.record("warn", "sms.send_failed", "SMS send failed")
             if (result.state != "sent") smsRequests.remove(localId, request)
             val body = JSONObject().put("ok", result.error == null).put("state", result.state)
             result.error?.let { body.put("err", "error $it") }
@@ -990,7 +992,10 @@ class Hub(private val app: TetherApp) : ConnectionListener {
 
     /** A session whose stream is stuck mid-record (a GATT chunk lost when iOS moved the link) is ended at once. */
     private fun stallCheck() {
-        for (c in conns) if (c.stalledMs() > 10_000) c.close("stream stalled mid-record")
+        for (c in conns) if (c.stalledMs() > 10_000) {
+            if (c.transport.label == "relay") app.problemLog.record("warn", "relay.stall", "relay stream stalled mid-record")
+            c.close("stream stalled mid-record")
+        }
     }
 
     private fun watchdog() {
@@ -1065,7 +1070,17 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         // Never let audio control hold up a ring: wait for the audio lock briefly, then announce the call anyway.
         if (!audio.updateOwner(300)) Log.w(TAG, "call ${info.cid}: audio lock busy, announcing without updating the owner")
         // Telecom reports the end several times (disconnecting, disconnected, removed): send it once.
-        if (info.state == "ended") { if (endedSent.put(info.cid, SystemClock.elapsedRealtime()) != null) return }
+        if (info.state == "ended") {
+            if (endedSent.put(info.cid, SystemClock.elapsedRealtime()) != null) return
+            if (!CallRegistry.isTestCall(app, info.cid)) {
+                val cause = info.cause.orEmpty().lowercase()
+                val linkLost = listOf("link", "network", "connection", "transport", "lost", "timeout").any { it in cause }
+                if (linkLost) app.problemLog.record("warn", "call.dropped", "call ended after network link loss")
+                // Busy is the other side's answer, not a fault; congestion is the network refusing the call.
+                else if (info.tone == "congestion" || (info.dir == "out" && info.since == null && cause.isNotBlank() && "local" !in cause && info.tone != "busy"))
+                    app.problemLog.record("warn", "call.failed", "outgoing call failed before connecting")
+            }
+        }
         endedSent.entries.removeIf { SystemClock.elapsedRealtime() - it.value > 60_000 }
         val to = callTargets(info.cid)
         Log.i(TAG, "call ${info.cid} ${info.state} → ${to.size} client(s)")
@@ -1247,6 +1262,7 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         /** When the client with the call's audio lost its link (elapsed ms; 0: it has one), see AudioOwner.holdForReconnect. */
         @Volatile private var targetLostAt = 0L
         private var lastNoHelperLog = 0L
+        private var helperDownLogged = false
         /** The helper's plan for this call says: mute the phone's mic through Telecom (only when the user asked, see LocalMutes). */
         @Volatile private var telecomWanted = false
         /** Telecom's mute was switched on by us (only then do we switch it off again). */
@@ -1291,6 +1307,14 @@ class Hub(private val app: TetherApp) : ConnectionListener {
         /** After the helper's own figures for the call came in (they follow its stop), tell the client and log both. */
         private fun reportStats(c: Connection?, summary: String, before: JSONObject?) {
             val testLine = onlyTestLine()
+            val totalFrames = upFrames + upLost
+            val gapShare = if (totalFrames > 0) upLost.toDouble() / totalFrames else 0.0
+            val worstGap = maxOf(downSpacing.worstMs, upSpacing.worstMs)
+            val rtcRoute = c?.let { rtcAudioPaths[it]?.stats()?.route } ?: "unknown"
+            val route = "${c?.transport?.label ?: "unknown"}/$rtcRoute"
+            if (!testLine && (gapShare > 0.03 || worstGap > 400.0)) {
+                app.problemLog.record("warn", "call.audio_poor", String.format(java.util.Locale.US, "%s gaps %.1f%% worst %.0fms", route, gapShare * 100, worstGap))
+            }
             Thread({
                 repeat(20) { if (helper.lastStats !== before) return@repeat; Thread.sleep(50) }
                 val h = helper.lastStats?.takeIf { it !== before }
@@ -1753,11 +1777,16 @@ class Hub(private val app: TetherApp) : ConnectionListener {
             // Never wait for the helper here (this holds the audio lock): kick it; it attaches in the background
             // and the next 1 s reconcile starts the audio.
             if (!helper.connected || helper.isStale) {
+                if (!helperDownLogged) {
+                    app.problemLog.record("warn", "audio.helper_down", "call audio helper is not running")
+                    helperDownLogged = true
+                }
                 helper.kick()
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastNoHelperLog > 5000) { lastNoHelperLog = now; Log.w(TAG, "no call audio yet: helper not running, starting it") }
                 return
             }
+            helperDownLogged = false
             val k = codecFor(c)
             codec = k
             target = c

@@ -41,6 +41,10 @@
 	<true/>
 	<key>TetherCommunicationNotifications</key>
 	<string>$(TETHER_COMM_NOTIFICATIONS)</string>
+	<key>HomecellTestRelayHost</key>
+	<string>$(HOMECELL_TEST_RELAY_HOST)</string>
+	<key>HomecellTestRelayPin</key>
+	<string>$(HOMECELL_TEST_RELAY_PIN)</string>
 	<!-- ATS rejects the self-hosted relay's self-signed IP certificate before the app's pin check runs, and ATS
 	     exceptions cannot name an IP address. Every relay request is still verified in code: the system trust for
 	     the Cloudflare relay, the exact certificate pin for a self-hosted one (RelayPinning). -->

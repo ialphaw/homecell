@@ -449,3 +449,6 @@
 "Poor" = "Zayıf";
 "No connection" = "Bağlantı yok";
 "Connection: %@" = "Bağlantı: %@";
+"Conversations" = "Sohbetler";
+"To:" = "Kime:";
+"Tap to change the recipient" = "Alıcıyı değiştirmek için dokunun";

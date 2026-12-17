@@ -72,6 +72,23 @@ function barkCalls(spy: { mock: { calls: Parameters<typeof fetch>[] } }) {
 
 const peerEvents = (s: Sock) => s.texts.filter((m) => m.t === "peer").map((m) => m.up);
 
+const DIAG_ENTRY = { t: 1_797_000_000_000, first: 1_797_000_000_000, sev: "error", code: "relay.connect_failed", msg: "relay failed", n: 2 };
+const DIAG_BODY = { app: "Homecell Android 1.3.8 (42)", sent: 1_797_000_000_000, entries: [DIAG_ENTRY] };
+
+async function postDiag(room: string, role = "phone", secret = PHONE, body: unknown = DIAG_BODY): Promise<Response> {
+  return relay.fetch(`https://relay.test/v1/rooms/${room}/diag?role=${role}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${secret}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+async function getDiag(room: string, token = ENROLL): Promise<Response> {
+  return relay.fetch(`https://relay.test/v1/rooms/${room}/diag`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("room creation", () => {
@@ -90,7 +107,89 @@ describe("room creation", () => {
   });
 });
 
+describe("diagnostics", () => {
+  it("stores uploads by role and returns newest first to the enrollment token", async () => {
+    const { room } = await createRoom();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
+    expect((await postDiag(room)).status).toBe(204);
+    expect((await postDiag(room, "client", CLIENT, { ...DIAG_BODY, app: "Homecell iPhone 1.3.8 (42)" })).status).toBe(204);
+
+    const response = await getDiag(room);
+    expect(response.status).toBe(200);
+    const { uploads } = await response.json() as { uploads: { role: string; app: string; entries: unknown[] }[] };
+    expect(uploads.map(({ role, app }) => [role, app])).toEqual([
+      ["client", "Homecell iPhone 1.3.8 (42)"],
+      ["phone", "Homecell Android 1.3.8 (42)"],
+    ]);
+    expect(uploads[0].entries).toEqual([DIAG_ENTRY]);
+    const lines = log.mock.calls.map(([line]) => String(line));
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual({ ev: "diag", role: "phone", entries: 1 });
+    expect(lines.join("\n")).not.toContain("relay failed");
+  });
+
+  it("rejects a wrong role secret and an unknown room", async () => {
+    const { room } = await createRoom();
+    expect((await postDiag(room, "phone", CLIENT)).status).toBe(401);
+    expect((await postDiag(newRoomId())).status).toBe(404);
+  });
+
+  it("requires the enrollment token to read diagnostics", async () => {
+    const { room } = await createRoom();
+    const response = await getDiag(room, "wrong");
+    expect(response.status).toBe(401);
+  });
+
+  it("rejects malformed entries", async () => {
+    const { room } = await createRoom();
+    const response = await postDiag(room, "phone", PHONE, {
+      ...DIAG_BODY, entries: [{ ...DIAG_ENTRY, n: "2" }],
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "bad_shape" });
+  });
+
+  it("rejects bodies larger than 32 KiB", async () => {
+    const { room } = await createRoom();
+    const response = await postDiag(room, "phone", PHONE, {
+      app: "x".repeat(32 * 1024), sent: DIAG_BODY.sent, entries: [],
+    });
+    expect(response.status).toBe(413);
+  });
+
+  it("drops uploads older than 35 days on write", async () => {
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    try {
+      const { room } = await createRoom();
+      expect((await postDiag(room, "phone", PHONE, { ...DIAG_BODY, app: "old" })).status).toBe(204);
+      clock.mockReturnValue(start + 36 * 24 * 60 * 60 * 1000);
+      expect((await postDiag(room, "phone", PHONE, { ...DIAG_BODY, app: "new" })).status).toBe(204);
+      const response = await getDiag(room);
+      const { uploads } = await response.json() as { uploads: { app: string }[] };
+      expect(uploads.map(({ app }) => app)).toEqual(["new"]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("keeps at most 30 uploads per role in newest-first order", async () => {
+    const { room } = await createRoom();
+    for (let i = 0; i < 32; i++) {
+      const response = await postDiag(room, "phone", PHONE, { ...DIAG_BODY, app: `phone-${i}` });
+      expect(response.status).toBe(204);
+    }
+    expect((await postDiag(room, "client", CLIENT, { ...DIAG_BODY, app: "client" })).status).toBe(204);
+
+    const response = await getDiag(room);
+    const { uploads } = await response.json() as { uploads: { role: string; app: string; received: number }[] };
+    expect(uploads).toHaveLength(31);
+    expect(uploads.map(({ app }) => app)).toEqual([
+      "client", ...Array.from({ length: 30 }, (_, i) => `phone-${31 - i}`),
+    ]);
+    expect(uploads.every((upload, i) => i === 0 || uploads[i - 1].received > upload.received)).toBe(true);
+  });
+});
 
 describe("sockets", () => {
   it("logs the room Durable Object colo on accepted sockets", async () => {

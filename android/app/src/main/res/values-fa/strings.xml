@@ -389,7 +389,7 @@
     <string name="relay_yes">بله</string>
     <string name="relay_no">خیر</string>
     <string name="relay_test_relay">رله‌ی ایران (آزمایشی)</string>
-    <string name="relay_test_relay_note">همین اتاق از طریق رله‌ی شخصی روی 203.0.113.10. روی آیفون هم روشنش کنید. برای افزودن اتاق به آن رله، اول توکن ثبت را وارد کنید.</string>
+    <string name="relay_test_relay_note">همین اتاق از طریق رله‌ی شخصی خودتان. روی آیفون هم روشنش کنید. برای افزودن اتاق به آن رله، اول توکن ثبت را وارد کنید.</string>
     <string name="relay_test_relay_turn">صدا از طریق رله‌ی ایران (آزمایشی)</string>
     <string name="relay_test_relay_turn_note">تماس‌ها مسیر مستقیم را کنار می‌گذارند و صدا فقط از سرور TURN رله عبور می‌کند. از تماس بعدی اعمال می‌شود. روی آیفون هم روشنش کنید.</string>
 </resources>

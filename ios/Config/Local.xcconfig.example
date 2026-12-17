@@ -2,3 +2,6 @@
 TETHER_TEAM_ID = ABCDE12345
 TETHER_BUNDLE_ID = com.yourname.tether
 TETHER_DISPLAY_NAME = Homecell
+// Optional: your self-hosted relay for "Iran relay (test)" (docs/SELFHOST.md).
+// HOMECELL_TEST_RELAY_HOST = 203.0.113.10
+// HOMECELL_TEST_RELAY_PIN = <43-character pin the setup script printed>

@@ -2,8 +2,9 @@ import Intents
 import UserNotifications
 import Observation
 import SwiftUI
-import TetherCore
+@_spi(TetherApp) import TetherCore
 import UIKit
+import MetricKit
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     /// The app is being terminated while it still ran (swiped away from the foreground or a running background):
@@ -23,11 +24,70 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         // Create the model (and with it the CBCentralManager) right away: when iOS relaunches us in the
         // background for a Bluetooth event, state restoration needs the manager during launch.
+        ProblemMetricSubscriber.shared.register()
         Notifications.shared.setUp()
         MainActor.assumeIsolatedCompat {
             _ = AppModel.shared.calls // CXProvider must exist before a call can be reported
         }
         return true
+    }
+
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        MainActor.assumeIsolatedCompat {
+            ProblemDiagnosticUploader.shared.uploadIfDue(model: AppModel.shared)
+        }
+    }
+}
+
+/// Receives MetricKit diagnostics, which are delivered after a later launch.
+final class ProblemMetricSubscriber: NSObject, MXMetricManagerSubscriber {
+    static let shared = ProblemMetricSubscriber()
+    private var registered = false
+
+    func register() {
+        guard !registered else { return }
+        registered = true
+        MXMetricManager.shared.add(self)
+    }
+
+    func didReceive(_ payloads: [MXMetricPayload]) {}
+
+    func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        for payload in payloads {
+            for diagnostic in payload.crashDiagnostics ?? [] {
+                let frames = Self.appFrames(in: diagnostic.callStackTree).prefix(3).joined(separator: ",")
+                let termination = String((diagnostic.terminationReason ?? "-").prefix(40))
+                let exceptionType = diagnostic.exceptionType.map { String(describing: $0) } ?? "-"
+                let exceptionCode = diagnostic.exceptionCode.map { String(describing: $0) } ?? "-"
+                let signal = diagnostic.signal.map { String(describing: $0) } ?? "-"
+                let message = "ex=\(exceptionType)/\(exceptionCode) signal=\(signal) term=\(termination) frames=\(frames)"
+                ProblemLog.shared.record(.error, code: "crash", message: message)
+            }
+            for diagnostic in payload.hangDiagnostics ?? [] {
+                let milliseconds = diagnostic.hangDuration.converted(to: .milliseconds).value
+                ProblemLog.shared.record(.warn, code: "hang", message: String(format: "hang %.0fms", milliseconds))
+            }
+        }
+    }
+
+    private static func appFrames(in tree: MXCallStackTree) -> [String] {
+        let data = tree.jsonRepresentation()
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let stacks = root["callStacks"] as? [[String: Any]] else { return [] }
+        let executable = Bundle.main.executableURL?.lastPathComponent ?? ProcessInfo.processInfo.processName
+        var frames: [String] = []
+        func visit(_ frame: [String: Any]) {
+            guard frames.count < 3 else { return }
+            if let image = frame["binaryName"] as? String, image == executable,
+               let offset = frame["offsetIntoBinaryTextSegment"] as? NSNumber {
+                frames.append("\(image)+0x\(String(offset.uint64Value, radix: 16))")
+            }
+            for child in frame["subFrames"] as? [[String: Any]] ?? [] { visit(child) }
+        }
+        for stack in stacks {
+            for frame in stack["callStackRootFrames"] as? [[String: Any]] ?? [] { visit(frame) }
+        }
+        return frames
     }
 }
 

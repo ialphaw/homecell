@@ -436,12 +436,14 @@ private struct RelayServerSettingsView: View {
             Section {
                 LabeledContent("Relay connection", value: model.relaySocketConnected
                     ? String(localized: "Connected") : String(localized: "Not connected"))
-                Toggle(isOn: Binding(get: { model.useTestRelay }, set: { model.useTestRelay = $0 })) {
-                    Text("Iran relay (test)")
-                    Text("Same room through the self-hosted relay. Switch it on the Android phone too.")
+                if AppPreferences.testRelayBaseURL != nil {
+                    Toggle(isOn: Binding(get: { model.useTestRelay }, set: { model.useTestRelay = $0 })) {
+                        Text("Iran relay (test)")
+                        Text("Same room through the self-hosted relay. Switch it on the Android phone too.")
+                    }
+                    .accessibilityIdentifier("link.relay.testRelay")
                 }
-                .accessibilityIdentifier("link.relay.testRelay")
-                if model.useTestRelay {
+                if model.useTestRelay && AppPreferences.testRelayBaseURL != nil {
                     Toggle(isOn: Binding(get: { model.forceTestRelayTurn }, set: { model.forceTestRelayTurn = $0 })) {
                         Text("Audio through Iran relay (test)")
                         Text("Calls skip the direct path and send audio only through the relay's TURN server. Takes effect from the next call. Switch it on the Android phone too.")

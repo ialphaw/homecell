@@ -95,15 +95,8 @@ with a domain, and Bark on the iPhone.
    `npx wrangler secret put ENROLL_TOKEN` (any long random string) and deploy with `npx wrangler deploy`.
    For TURN, create a Cloudflare Realtime TURN key and store `TURN_KEY_ID` / `TURN_KEY_TOKEN` as secrets the same way.
 
-   **Self-hosted relay (optional, e.g. where the Cloudflare domain is filtered).** The same protocol also runs on any
-   Linux VM reachable by bare IP: `npm run build:node` bundles `relay/dist/relay-node.mjs` (Node 22, no
-   `node_modules` needed). Give it a self-signed certificate for the IP, run it with
-   `relay/selfhost/homecell-relay.service` (env: `ENROLL_TOKEN`, `TURN_SECRET`, `PUBLIC_HOST`, `TLS_KEY`, `TLS_CERT`,
-   `DATA_DIR`) and run coturn with `relay/selfhost/turnserver.conf`. The apps reach it at
-   `https://<ip>#sha256=<pin>`, where the pin is the unpadded base64url SHA-256 of the certificate's DER
-   (`openssl x509 -in cert.pem -outform der | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=\n'`);
-   both apps trust only that exact certificate. **Iran relay (test)** on both phones moves an existing room there
-   without re-pairing (`RelayConfig.TEST_RELAY_URL` / `testRelayBaseURL`).
+   **Self-hosted relay (optional, e.g. where the Cloudflare domain is filtered).** To run the Node relay and coturn on an
+   Ubuntu 24.04 VM, follow [the one-shot installer and setup guide](docs/SELFHOST.md).
 2. **Android phone.** `cd android && ./gradlew :app:assembleDebug`, install the APK, make Homecell the default phone
    app, grant what it asks, and keep it on Wi-Fi. Under **Relay**, paste the enroll token and tap **Create room**.
 3. **iPhone.** `cp ios/Config/Local.xcconfig.example ios/Config/Local.xcconfig`, fill in your team ID and a unique

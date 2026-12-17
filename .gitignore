@@ -18,6 +18,7 @@ android/.idea/
 *.apk
 *.dex
 tools/out/
+reports/
 ios/build/
 ios/build-check/
 ios/build-sim/

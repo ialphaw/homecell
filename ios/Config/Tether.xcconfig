@@ -8,6 +8,10 @@ TETHER_TEAM_ID =
 TETHER_BUNDLE_ID = com.example.tether
 // The name under the app icon.
 TETHER_DISPLAY_NAME = Homecell
+// Your own self-hosted relay for the "Iran relay (test)" switch (docs/SELFHOST.md): its IP address and certificate
+// pin. Empty: the switch is not offered.
+HOMECELL_TEST_RELAY_HOST =
+HOMECELL_TEST_RELAY_PIN =
 
 #include? "Local.xcconfig"
 

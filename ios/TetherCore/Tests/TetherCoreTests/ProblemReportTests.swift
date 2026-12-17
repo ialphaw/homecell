@@ -111,6 +111,19 @@ final class ProblemReportTests: XCTestCase {
                       linkLog: log, events: events, literals: ["My A54"])
     }
 
+    func testProblemEntriesKeepNewestFiftyAndAreScrubbed() {
+        let problems = (0..<51).map { index in
+            ProblemEntry(t: Int64(51 - index) * 1_000, first: Int64(51 - index) * 1_000,
+                         sev: .error, code: "call.failed", msg: "failure \(index)", n: 1)
+        }
+        let text = ProblemReport(app: "Homecell", sections: [], linkLog: [], events: [], problemEntries: problems).render()
+
+        XCTAssertTrue(text.contains("## Problems\n"))
+        XCTAssertTrue(text.contains("failure 0"))
+        XCTAssertFalse(text.contains("failure 50"), "the oldest problem is omitted")
+        XCTAssertEqual(text.components(separatedBy: "call.failed").count - 1, 50)
+    }
+
     func testReportLayout() {
         let t = report().render()
         let titles = t.split(separator: "\n").filter { $0.hasPrefix("## ") }.map(String.init)

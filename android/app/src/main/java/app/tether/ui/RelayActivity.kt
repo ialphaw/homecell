@@ -94,7 +94,7 @@ class RelayActivity : Screen() {
         val config = store.config
         row(status, null, Tone.NEUTRAL, getString(R.string.relay_room),
             end = value(config?.room?.take(6)?.plus("…") ?: getString(R.string.relay_not_created)))
-        if (config != null) {
+        if (config != null && RelayConfig.TEST_RELAY_URL.isNotEmpty()) {
             row(status, null, Tone.NEUTRAL, getString(R.string.relay_test_relay), getString(R.string.relay_test_relay_note),
                 end = toggle(store.useTestRelay, getString(R.string.relay_test_relay)) { on -> setTestRelay(on) })
             if (store.useTestRelay) {

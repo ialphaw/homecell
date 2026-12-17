@@ -277,6 +277,41 @@ public enum SearchText {
         return d
     }
 
+    /// Where `query` first occurs in `text`, folded as `matches` folds (case, accents, Arabic / Persian letter
+    /// variants), as a range of the original `text`; nil when it does not occur or the query is blank.
+    public static func range(of query: String, in text: String) -> Range<String.Index>? {
+        let q = fold(query.trimmingCharacters(in: .whitespaces))
+        guard !q.isEmpty else { return nil }
+        // Folded character by character, so every folded offset maps back to the character it came from (folding
+        // can drop characters, e.g. ZWNJ, so the folded string's offsets are not the original's).
+        var folded = ""
+        var origin: [String.Index] = []
+        var i = text.startIndex
+        while i < text.endIndex {
+            let f = fold(String(text[i]))
+            folded += f
+            origin += Array(repeating: i, count: f.count)
+            i = text.index(after: i)
+        }
+        guard let hit = folded.range(of: q) else { return nil }
+        let lo = folded.distance(from: folded.startIndex, to: hit.lowerBound)
+        let hi = folded.distance(from: folded.startIndex, to: hit.upperBound)
+        let end = hi < origin.count ? origin[hi] : text.endIndex
+        return origin[lo]..<end
+    }
+
+    /// The part of `text` to show for a hit at `match`: all of it when the hit is near the start, else from a word
+    /// boundary about `lead` characters before the hit, with "…" in front (as Messages shows a hit deep in a text).
+    public static func snippet(_ text: String, around match: Range<String.Index>, lead: Int = 24) -> (text: String, match: Range<String.Index>) {
+        guard text.distance(from: text.startIndex, to: match.lowerBound) > lead + 8 else { return (text, match) }
+        var start = text.index(match.lowerBound, offsetBy: -lead)
+        if let space = text[start..<match.lowerBound].firstIndex(where: \.isWhitespace) { start = text.index(after: space) }
+        let out = "…" + text[start...]
+        let lo = out.index(out.startIndex, offsetBy: 1 + text.distance(from: start, to: match.lowerBound))
+        let hi = out.index(lo, offsetBy: text.distance(from: match.lowerBound, to: match.upperBound))
+        return (out, lo..<hi)
+    }
+
     /// True when `query` matches any of the names or numbers.
     public static func matches(_ query: String, names: [String], numbers: [String]) -> Bool {
         let q = fold(query.trimmingCharacters(in: .whitespaces))

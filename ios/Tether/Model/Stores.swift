@@ -14,7 +14,18 @@ enum AppPreferences {
         set { UserDefaults.standard.set(newValue, forKey: forceTestRelayTurnKey) }
     }
 
-    /// Routes the paired room through the built-in test relay instead of the relay it was paired on.
+    /// The owner's self-hosted relay behind the "Iran relay (test)" switch, `https://<ip>#sha256=<pin>`, from the
+    /// git-ignored Local.xcconfig (HOMECELL_TEST_RELAY_HOST / _PIN, via Info.plist); nil when not set, and the
+    /// switch is then neither offered nor applied.
+    static let testRelayBaseURL: String? = {
+        let info = Bundle.main.infoDictionary
+        let host = (info?["HomecellTestRelayHost"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let pin = (info?["HomecellTestRelayPin"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        guard !host.isEmpty, !pin.isEmpty else { return nil }
+        return "https://\(host)#sha256=\(pin)"
+    }()
+
+    /// Routes the paired room through the self-hosted test relay instead of the relay it was paired on.
     static var useTestRelay: Bool {
         get { UserDefaults.standard.bool(forKey: useTestRelayKey) }
         set { UserDefaults.standard.set(newValue, forKey: useTestRelayKey) }
@@ -82,12 +93,18 @@ final class KeychainIdentityStore: IdentityStore, BarkKeyStorage {
         get { read("peripheral").flatMap { String(data: $0, encoding: .utf8) }.flatMap(UUID.init) }
         set { write("peripheral", newValue.map { Data($0.uuidString.utf8) }) }
     }
+    /// The paired relay before the optional test-relay URL override.
+    var savedRelay: RelayConfig? {
+        read("relay").flatMap { try? JSONDecoder().decode(RelayConfig.self, from: $0) }
+    }
+
     /// The relay every connection uses: the paired room, pointed at the test relay while it is switched on.
     /// Writes always store the room as paired.
     var relay: RelayConfig? {
         get {
-            let saved = read("relay").flatMap { try? JSONDecoder().decode(RelayConfig.self, from: $0) }
-            return AppPreferences.useTestRelay ? saved?.through(baseURL: RelayConfig.testRelayBaseURL) : saved
+            let saved = savedRelay
+            guard AppPreferences.useTestRelay, let test = AppPreferences.testRelayBaseURL else { return saved }
+            return saved?.through(baseURL: test)
         }
         set { write("relay", newValue.flatMap { try? JSONEncoder().encode($0) }) }
     }

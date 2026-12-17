@@ -33,10 +33,12 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         var rtcSurvivedRelayDrops = 0
         var relayDroppedBacklog = 0
 
-        mutating func recordPath(_ newPath: String) {
-            guard path != newPath else { return }
+        mutating func recordPath(_ newPath: String) -> Bool {
+            guard path != newPath else { return false }
+            let fellBack = path == "webrtc" && newPath == "relay"
             path = newPath
             rtcSwitches += 1
+            return fellBack
         }
     }
 
@@ -105,6 +107,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         lock.unlock()
 
         var sent = false
+        var fellBack = false
         if let channel, channel.readyState == .open, let cipher,
            let packet = try? cipher.seal(.audio, frame.encoded()) {
             sent = channel.sendData(RTCDataBuffer(data: packet, isBinary: true))
@@ -113,9 +116,12 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         lock.lock()
         if attemptID == sendAttemptID {
             if sent { metrics.rtcFramesTx += 1 }
-            metrics.recordPath(sent ? "webrtc" : "relay")
+            fellBack = metrics.recordPath(sent ? "webrtc" : "relay")
         }
         lock.unlock()
+        if fellBack {
+            ProblemLog.shared.record(.warn, code: "call.audio_fallback", message: "WebRTC audio switched to relay")
+        }
         return sent
     }
 
@@ -142,6 +148,15 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
                              rtcSurvivedRelayDrops: metrics.rtcSurvivedRelayDrops,
                              relayDroppedBacklog: metrics.relayDroppedBacklog)
     }
+    private func recordRelayFallbackIfNeeded() {
+        lock.lock()
+        let fellBack = metrics.recordPath("relay")
+        lock.unlock()
+        if fellBack {
+            ProblemLog.shared.record(.warn, code: "call.audio_fallback", message: "WebRTC audio switched to relay")
+        }
+    }
+
 
     @MainActor func resetCallStats() {
         lock.lock(); defer { lock.unlock() }
@@ -287,14 +302,20 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
         let config = relayConfig()
         let servers: [RTCIceServer]
         var turnAvailable = false
-        if let config, let turn = try? await WebRtcSupport.fetchTurnServers(config: config, timeoutInterval: 3) {
-            servers = turn
-            turnAvailable = true
+        if let config {
+            do {
+                servers = try await WebRtcSupport.fetchTurnServers(config: config, timeoutInterval: 3)
+                turnAvailable = true
+            } catch {
+                ProblemLog.shared.record(.warn, code: "turn.fetch_failed", message: "TURN credentials unavailable; using STUN")
+                servers = WebRtcSupport.stunOnlyServers
+            }
         } else {
             servers = WebRtcSupport.stunOnlyServers
         }
         // Relay-only without TURN servers would leave no candidates at all, so the override needs TURN.
         let turnOnly = turnAvailable && AppPreferences.useTestRelay && AppPreferences.forceTestRelayTurn
+            && AppPreferences.testRelayBaseURL != nil
         if turnOnly { LinkJournal.shared.add("call audio: WebRTC TURN only (forced)") }
         guard isCurrent(id), !Task.isCancelled else { return }
 
@@ -377,6 +398,7 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
                     }
                 }
             } else if hasBeenHealthy {
+                recordRelayFallbackIfNeeded()
                 state = .relay
                 if let unhealthyFor = health.unhealthyFor(at: now),
                    unhealthyFor >= RtcRetry.unhealthyTimeoutMilliseconds, !iceRestartPolicy.isPending {
@@ -575,7 +597,8 @@ final class RtcAudioPath: AudioSidePath, @unchecked Sendable {
 
     @MainActor private func failAttempt(_ id: String, reason: String, sendBye: Bool = true) {
         guard currentID == id else { return }
-        LinkJournal.shared.add("call audio: WebRTC path failed: \(reason)")
+        recordRelayFallbackIfNeeded()
+        LinkJournal.shared.add("call audio: WebRTC path failed: \\(reason)")
         reconnectPending = true
         closeAttempt(sendBye: sendBye)
         state = .relay

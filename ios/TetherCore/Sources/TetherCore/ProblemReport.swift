@@ -106,13 +106,15 @@ import Foundation
     public var linkLog: [String]
     /// Newest first.
     public var events: [String]
+    /// Newest first.
+    public var problemEntries: [ProblemEntry]
     /// Personal strings the scrubber cannot recognise by shape (the paired phone's name).
     public var literals: [String]
 
     public init(app: String, created: Date = Date(), timeZone: TimeZone = .current, sections: [Section], linkLog: [String],
-                events: [String], literals: [String] = []) {
+                events: [String], literals: [String] = [], problemEntries: [ProblemEntry] = []) {
         self.app = app; self.created = created; self.timeZone = timeZone; self.sections = sections
-        self.linkLog = linkLog; self.events = events; self.literals = literals
+        self.linkLog = linkLog; self.events = events; self.problemEntries = problemEntries; self.literals = literals
     }
 
     public static let privacyLine = "Privacy: phone numbers, names, message text, e-mail, addresses and keys are removed. Check before posting."
@@ -145,8 +147,14 @@ import Foundation
         }
         var log = Array(linkLog.prefix(Self.maxLogLines)).map(clean)
         var ev = Array(events.prefix(Self.maxLogLines)).map(clean)
+        let problems = problemEntries.sorted { $0.t > $1.t }.prefix(50).map { entry in
+            let first = Self.dateText(Date(timeIntervalSince1970: Double(entry.first) / 1_000), timeZone: timeZone)
+            let last = Self.dateText(Date(timeIntervalSince1970: Double(entry.t) / 1_000), timeZone: timeZone)
+            return clean("\(first) – \(last) [\(entry.sev.rawValue)] \(entry.code) n=\(entry.n): \(entry.msg)")
+        }
         func assemble() -> String {
             var all = head
+            if !problems.isEmpty { all += ["", "## Problems"] + problems }
             all += ["", "## Link log"]
             all += log.isEmpty ? ["(empty)"] : log
             all += ["", "## App events"]

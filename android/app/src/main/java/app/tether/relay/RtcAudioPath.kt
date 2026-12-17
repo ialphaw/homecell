@@ -12,6 +12,7 @@ import app.tether.core.RtcSignal
 import app.tether.core.T
 import app.tether.link.Connection
 import app.tether.link.LinkLog
+import app.tether.report.ProblemLog
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.ScheduledExecutorService
@@ -40,13 +41,16 @@ internal class RtcAudioPath(
     private val log: (String) -> Unit = LinkLog::add,
     /** Read at each setup: when true and TURN credentials arrived, only relayed candidates are used. */
     private val forceTurn: () -> Boolean = { false },
+    private val problemLog: ProblemLog? = null,
 ) {
     @Volatile private var connection = connection
     @Volatile private var parked = false
     private val survivedCurrentDrop = AtomicBoolean(false)
     private val rtcSurvivedRelayDrops = AtomicLong()
     private val webRtc = WebRtcSupport(context, http)
-    private val router = RtcAudioRouter(RtcHealth())
+    private val router = RtcAudioRouter(RtcHealth()) {
+        problemLog?.record("warn", "call.audio_fallback", "WebRTC audio fell back to relay")
+    }
     private val keepaliveCadence = RtcKeepaliveCadence()
     private val executor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "tether-rtc-audio").apply { isDaemon = true }
@@ -58,6 +62,7 @@ internal class RtcAudioPath(
     private val rtcReconnects = AtomicLong()
     private val reconnectTracker = RtcReconnectTracker()
     @Volatile private var active: Session? = null
+    @Volatile private var lastRoute = "unknown"
     @Volatile private var cipherForStats: RtcAudioCipher? = null
     @Volatile private var rejectedAtStart = 0
     @Volatile private var semanticRejectsAtStart = 0L
@@ -89,6 +94,7 @@ internal class RtcAudioPath(
         rtcSurvivedRelayDrops.set(0)
         survivedCurrentDrop.set(false)
         reconnectTracker.reset()
+        lastRoute = active?.route ?: "unknown"
         router.reset(SystemClock.elapsedRealtime())
     }
 
@@ -105,6 +111,7 @@ internal class RtcAudioPath(
             restarts = rtcRestarts.get(),
             reconnects = rtcReconnects.get(),
             survivedRelayDrops = rtcSurvivedRelayDrops.get(),
+            route = active?.route ?: lastRoute,
         )
     }
 
@@ -200,6 +207,7 @@ internal class RtcAudioPath(
             val iceServers = try {
                 webRtc.fetchIceServers(config, timeoutSeconds = 3)
             } catch (_: Exception) {
+                problemLog?.record("warn", "turn.fetch_failed", "TURN credentials unavailable; using STUN")
                 log("rtc: TURN unavailable; using STUN")
                 turnAvailable = false
                 webRtc.stunOnly()
@@ -473,6 +481,7 @@ internal class RtcAudioPath(
                             scheduleStatsPoll(session)
                         } else {
                             session.route = route
+                            lastRoute = route
                             session.routeReported = true
                             session.statsPoll?.cancel(false)
                             session.statsPoll = null
@@ -519,6 +528,7 @@ internal class RtcAudioPath(
         session.peerConnection = null
         session.receiver = null
         if (connection.audioSidePath === sendHook) connection.audioSidePath = null
+        lastRoute = session.route
         log("rtc: closed id=${session.id} reason=$reason")
         if (failedWhileParked) {
             terminal = true
@@ -633,10 +643,11 @@ internal data class RtcAudioPathStats(
     val restarts: Long,
     val reconnects: Long,
     val survivedRelayDrops: Long,
+    val route: String,
 )
 
 /** Counts relay↔RTC path changes based on whether this frame's RTC copy was actually sent. */
-internal class RtcAudioRouter(private val health: RtcHealth) {
+internal class RtcAudioRouter(private val health: RtcHealth, private val onFallback: () -> Unit = {}) {
     private val healthLock = Any()
     private val routeLock = Any()
     private var lastRtc: Boolean? = null
@@ -652,10 +663,13 @@ internal class RtcAudioRouter(private val health: RtcHealth) {
 
     fun send(at: Long, tryRtc: () -> Boolean): Boolean {
         val rtc = tryRtc()
-        synchronized(routeLock) {
+        val fellBack = synchronized(routeLock) {
+            val fellBack = lastRtc == true && !rtc
             if (lastRtc != null && lastRtc != rtc) switchCount++
             lastRtc = rtc
+            fellBack
         }
+        if (fellBack) onFallback()
         return rtc
     }
 

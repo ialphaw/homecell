@@ -60,6 +60,7 @@ object PhoneReport {
 
         LinkLog.init(app)
         r.log("Link log", LinkLog.tail(600).lines().filter { it.isNotBlank() })
+        r.log("Problem log", app.problemLog.tail(50).map { "${it.t} ${it.sev} ${it.code} x${it.n} ${it.msg}" })
         val appLog = ArrayList<String>()
         appLog += "-- this app's process (logcat --pid)"
         appLog += ownLogcat(800)

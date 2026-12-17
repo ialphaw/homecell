@@ -30,7 +30,12 @@ android {
         targetSdk = 36
         versionCode = tetherVersionCode
         versionName = tetherVersion
+        // Your own self-hosted relay for the "Iran relay (test)" switch, kept out of the repository:
+        // homecell.testRelayUrl=https://<ip>#sha256=<pin> in local.properties (docs/SELFHOST.md). Unset: no switch.
+        val testRelayUrl = localProps.getProperty("homecell.testRelayUrl", "").trim()
+        buildConfigField("String", "TEST_RELAY_URL", "\"" + testRelayUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
     }
+    buildFeatures { buildConfig = true }
 
     signingConfigs {
         localProps.getProperty("tether.signing.storeFile")?.let { store ->

@@ -720,6 +720,9 @@ final class CallController: NSObject {
     }
 
     func dialFailed(_ err: String) {
+        if pendingOutgoing != nil {
+            ProblemLog.shared.record(.error, code: "call.failed", message: "outgoing call failed")
+        }
         if let p = pendingOutgoing {
             reportEnded(p, .failed)
             pendingOutgoing = nil

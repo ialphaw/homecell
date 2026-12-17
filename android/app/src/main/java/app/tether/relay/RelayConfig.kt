@@ -57,8 +57,11 @@ data class RelayConfig(
         /** Default relay endpoint. */
         const val DEFAULT_URL = "https://bridge.ialphaw.online"
 
-        /** Self-hosted test relay on an Iranian VM, reached by IP with its certificate pinned. */
-        const val TEST_RELAY_URL = "https://203.0.113.10#sha256=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        /**
+         * The owner's self-hosted relay (reached by IP, its certificate pinned) behind the "Iran relay (test)" switch,
+         * from `homecell.testRelayUrl` in local.properties; empty when not set, and the switch is then not offered.
+         */
+        val TEST_RELAY_URL: String = app.tether.BuildConfig.TEST_RELAY_URL
 
         /** Creates a room id and independent phone and client secrets from secure random bytes. */
         fun generate(baseUrl: String, random: SecureRandom = SecureRandom()): RelayConfig {

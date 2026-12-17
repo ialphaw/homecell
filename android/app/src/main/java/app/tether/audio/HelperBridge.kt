@@ -2,6 +2,7 @@ package app.tether.audio
 
 import android.content.Context
 import android.util.Log
+import app.tether.TetherApp
 import app.tether.adb.Adb
 import app.tether.adb.HelperLife
 import org.json.JSONObject
@@ -197,8 +198,11 @@ class HelperBridge(private val ctx: Context) {
                 val wasUp = hello != null
                 sock = null; out = null; hello = null; lastInfo = null; lastUplink = null; lastMic = null
                 // In the link log: a helper gone with adbd (USB unplug on Samsung, Wi-Fi off) explains silent calls later.
-                if (wasUp) app.tether.link.LinkLog.add("audio helper stopped (its connection closed)" +
-                    (if (whyStopped() == "wifi") ": the phone is not on Wi-Fi, so it cannot start again until Wi-Fi is on for a moment" else ""))
+                if (wasUp) {
+                    app.tether.link.LinkLog.add("audio helper stopped (its connection closed)" +
+                        (if (whyStopped() == "wifi") ": the phone is not on Wi-Fi, so it cannot start again until Wi-Fi is on for a moment" else ""))
+                    (ctx.applicationContext as? TetherApp)?.problemLog?.record("warn", "audio.helper_down", "audio helper is not running")
+                }
                 // Whoever waits for an answer from this helper stops waiting now (not after its 20-25 s timeout).
                 pending?.second?.completeExceptionally(java.io.IOException("helper gone")); pending = null
             }
@@ -338,7 +342,10 @@ class HelperBridge(private val ctx: Context) {
                     failures++
                     lastError = err
                     // Each new reason once in the link log (retries back off to 30 s and would repeat it).
-                    if (err != lastFailure) app.tether.link.LinkLog.add("audio helper did not start: $err")
+                    if (err != lastFailure) {
+                        app.tether.link.LinkLog.add("audio helper did not start: $err")
+                        (ctx.applicationContext as? TetherApp)?.problemLog?.record("warn", "audio.helper_down", "audio helper is not running")
+                    }
                     lastFailure = err
                     nextAttemptAt = System.currentTimeMillis() + minOf(30_000L, 3000L * failures)
                     Log.w(TAG, "helper launch failed ($failures): $err")

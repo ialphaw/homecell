@@ -53,14 +53,20 @@ struct MessagesView: View {
     /**
      * The list always has a selection, so it offers the two-finger swipe that selects several conversations at once, as
      * Messages does (#93). Outside selecting, a row the list selects by a tap is opened and not kept (since 1.3.1 a tap
-     * must open the conversation); several rows (the two-finger swipe) start selecting with them. A search hit's tag is
-     * a message id, never kept as a conversation: its conversation opens.
+     * must open the conversation); several rows (the two-finger swipe) start selecting with them. While searching, a
+     * conversation hit is tagged with its thread and a message hit with its message id negated (ids of the two kinds
+     * overlap); either opens its conversation and is never kept.
      */
     private var listSelection: Binding<Set<Int64>> {
         Binding(get: { selecting ? selection : [] }, set: { new in
             if selecting { selection = new; return }
             if !search.isEmpty {
-                if let id = new.first, let hit = searchHits.first(where: { $0.id == id }) { path = [hit.thread] }
+                guard let tag = new.first else { return }
+                if tag < 0 {
+                    if let m = model.allSms.first(where: { $0.id == -tag }) { path = [m.thread] }
+                } else {
+                    path = [tag]
+                }
                 return
             }
             if new.count > 1 {
@@ -96,18 +102,28 @@ struct MessagesView: View {
         NavigationStack(path: $path) {
             // A tap on a row opens it, two fingers swiped down the rows select them (listSelection).
             List(selection: listSelection) {
-                // Search hits are messages, whose ids must not mix with the selected conversations' ids.
+                // As Messages searches: conversations whose name or number matches, then the messages whose text does.
                 if !search.isEmpty && !selecting {
-                    let hits = searchHits
-                    if hits.isEmpty { Text("No results").foregroundStyle(.secondary) }
-                    ForEach(hits) { m in
-                        NavigationLink(value: m.thread) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(model.displayName(m.addr)).font(.subheadline.weight(.semibold))
-                                Text(MessageText.plain(m.body)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    let people = conversationHits
+                    let texts = messageHits
+                    if people.isEmpty && texts.isEmpty { Text("No results").foregroundStyle(.secondary) }
+                    if !people.isEmpty {
+                        Section {
+                            ForEach(people) { c in
+                                NavigationLink(value: c.thread) { ConversationRow(conversation: c) }
+                                    .tag(c.thread)
+                                    .accessibilityIdentifier("searchConversation.\(c.thread)")
                             }
-                        }
-                        .accessibilityIdentifier("searchHit.\(m.id)")
+                        } header: { searchHeader("Conversations") }
+                    }
+                    if !texts.isEmpty {
+                        Section {
+                            ForEach(texts) { m in
+                                NavigationLink(value: m.thread) { MessageHitRow(sms: m, query: search) }
+                                    .tag(-m.id)
+                                    .accessibilityIdentifier("searchHit.\(m.id)")
+                            }
+                        } header: { searchHeader("Messages") }
                     }
                 } else {
                     ForEach(visibleConversations) { c in
@@ -281,11 +297,59 @@ struct MessagesView: View {
         }
     }
 
-    private var searchHits: [Sms] {
-        let q = search.lowercased()
-        _ = q
-        return model.allSms.filter { SearchText.matches(search, names: [$0.body, model.name(for: $0.addr) ?? ""], numbers: [$0.addr]) }
+    private func searchHeader(_ title: LocalizedStringKey) -> some View {
+        Text(title).font(.title3.weight(.bold)).foregroundStyle(.primary).textCase(nil)
+            .padding(.top, 4)
+    }
+
+    /// Conversations whose contact name or number matches the search (one row each, never one per message).
+    private var conversationHits: [Conversation] {
+        model.conversations.filter {
+            SearchText.matches(search, names: [model.displayName($0.address)], numbers: [$0.address])
+        }
+    }
+
+    /// Messages whose text contains the search, newest first. One fold per message here; where the hit sits is only
+    /// worked out for the rows drawn (MessageHitRow).
+    private var messageHits: [Sms] {
+        let q = SearchText.fold(search.trimmingCharacters(in: .whitespaces))
+        return model.allSms.filter { SearchText.fold($0.body).contains(q) }
             .sorted { $0.date > $1.date }.prefix(200).map { $0 }
+    }
+}
+
+/// A message found by search, as Messages lists one: who, when, and the text around the hit with the hit in bold.
+private struct MessageHitRow: View {
+    @Environment(\.appModel) private var model
+    let sms: Sms
+    let query: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Avatar(name: model.displayName(sms.addr), photo: model.photo(for: sms.addr), size: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(model.displayName(sms.addr)).font(.body.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(shortTime(sms.date)).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                }
+                Text(snippet).font(.subheadline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var snippet: AttributedString {
+        let plain = MessageText.plain(sms.body)
+        guard let hit = SearchText.range(of: query, in: plain) else {
+            var all = AttributedString(plain); all.foregroundColor = .secondary; return all
+        }
+        let (text, match) = SearchText.snippet(plain, around: hit)
+        var out = AttributedString(String(text[..<match.lowerBound])); out.foregroundColor = .secondary
+        var found = AttributedString(String(text[match])); found.foregroundColor = .primary
+        found.font = .subheadline.weight(.semibold)
+        var rest = AttributedString(String(text[match.upperBound...])); rest.foregroundColor = .secondary
+        return out + found + rest
     }
 }
 
@@ -495,7 +559,9 @@ struct ThreadView: View {
                 if preferred != sub { sub = preferred }
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        // A bar, not an inset: the transcript scrolls on under the floating field with the system's edge blur, as in
+        // Messages, instead of stopping at a solid band.
+        .safeAreaBar(edge: .bottom) {
             if selecting { selectionBar(chosen) } else {
                 ThreadComposer(address: address, focused: $focused,
                                sub: Binding(get: { sub }, set: { sub = $0; model.setPreferredSim($0, for: address) }))
@@ -1004,38 +1070,46 @@ private struct MessageInputBar: View {
     var focused: FocusState<Bool>.Binding
     let fieldIdentifier: String
     let onSend: () -> Void
-    @ScaledMetric(relativeTo: .body) private var sendButtonSize: CGFloat = 34
+    /// The Send circle; the field's one-line height is this plus `inset` above and below, so the circle sits in the
+    /// middle of a one-line field and at its bottom corner once the text wraps (as in Messages).
+    @ScaledMetric(relativeTo: .body) private var sendSize: CGFloat = 30
+    private let inset: CGFloat = 4
 
-    private var canSend: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.linkState.isConnected && !address.isEmpty
-    }
+    private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canSend: Bool { hasText && model.linkState.isConnected && !address.isEmpty }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            SimPicker(sub: $sub).padding(.bottom, 3)
-            HStack(alignment: .bottom, spacing: 4) {
+            SimPicker(sub: $sub, height: sendSize + 2 * inset)
+            HStack(alignment: .bottom, spacing: 0) {
                 TextField("Text Message · SMS", text: $text, axis: .vertical)
                     .font(.body)
                     .lineLimit(1...6)
                     .focused(focused)
                     .accessibilityIdentifier(fieldIdentifier)
-                    .padding(.leading, 12).padding(.vertical, 7)
-                Button(action: onSend) {
-                    Image(systemName: "arrow.up")
-                        .font(.body.weight(.semibold))
-                        .frame(width: sendButtonSize, height: sendButtonSize)
-                        .foregroundStyle(.white)
-                        .background(canSend ? Color.green : Color(.systemGray3), in: Circle())
+                    .padding(.leading, 14).padding(.trailing, hasText ? 6 : 14)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: sendSize + 2 * inset)
+                if hasText {
+                    Button(action: onSend) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: sendSize * 0.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: sendSize, height: sendSize)
+                            .background(canSend ? Color.green : Color(.systemGray3), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .padding(inset)
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+                    .accessibilityLabel(Text("Send"))
+                    .accessibilityIdentifier(fieldIdentifier == "thread.composer" ? "thread.send" : "compose.send")
                 }
-                .disabled(!canSend)
-                .padding(.trailing, 4).padding(.bottom, 4)
-                .accessibilityLabel(Text("Send"))
-                .accessibilityIdentifier(fieldIdentifier == "thread.composer" ? "thread.send" : "compose.send")
             }
-            .glassEffect(.regular, in: .capsule)
+            .animation(.snappy(duration: 0.2), value: hasText)
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: (sendSize + 2 * inset) / 2))
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(.bar)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
     }
 }
 
@@ -1049,6 +1123,9 @@ struct ComposeView: View {
     @State private var sub: Int?
     /// The SIM button was used here: the number typed afterwards no longer changes the SIM.
     @State private var simPicked = false
+    /// The recipient was picked (a suggestion, or a number given on opening that belongs to a contact): shown as a
+    /// name chip, as Messages shows a picked recipient, until it is tapped to change it.
+    @State private var picked = false
     @FocusState private var toFocused: Bool
     @FocusState private var messageFocused: Bool
 
@@ -1060,40 +1137,22 @@ struct ComposeView: View {
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
-            List {
-                Section {
-                    HStack(spacing: 8) {
-                        Text("To").foregroundStyle(.secondary)
-                        TextField("", text: $to)
-                            .keyboardType(.namePhonePad)
-                            .textContentType(.telephoneNumber)
-                            .autocorrectionDisabled()
-                            .focused($toFocused)
-                            .accessibilityIdentifier("compose.to")
-                            .submitLabel(.next)
-                            .onSubmit { toFocused = false; messageFocused = true }
+            VStack(spacing: 0) {
+                recipientRow
+                Divider().padding(.leading, 16)
+                if !picked && !to.isEmpty {
+                    List(suggestions) { s in
+                        Button { pick(s.number) } label: { SuggestionRow(suggestion: s) }
+                            .accessibilityIdentifier("compose.suggestion.\(s.number)")
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
-                    .listRowSeparator(.hidden)
-                    if !to.isEmpty {
-                        ForEach(suggestions, id: \.1) { name, number in
-                            Button {
-                                to = number
-                                toFocused = false
-                                messageFocused = true
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(name)
-                                    Text(model.formatted(number)).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .accessibilityIdentifier("compose.suggestion.\(number)")
-                        }
-                    }
+                    .listStyle(.plain)
+                    .scrollDismissesKeyboard(.interactively)
+                } else {
+                    Spacer(minLength: 0)
                 }
             }
-            .listStyle(.plain)
-            .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .safeAreaBar(edge: .bottom) {
                 MessageInputBar(
                     address: to,
                     text: $text,
@@ -1110,13 +1169,10 @@ struct ComposeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Send", action: send)
-                        .disabled(!canSend)
-                }
             }
             .onAppear {
                 if to.isEmpty { to = initialTo }
+                picked = !to.isEmpty && model.name(for: to) != nil
                 sub = model.preferredSim(for: to)
                 if text.isEmpty { text = initialBody }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
@@ -1124,6 +1180,49 @@ struct ComposeView: View {
                 }
             }
         }
+    }
+
+    /// "To:" and the recipient: a name chip once one is picked, else the field typed into.
+    private var recipientRow: some View {
+        HStack(spacing: 8) {
+            Text("To:").foregroundStyle(.secondary)
+            if picked {
+                Button {
+                    picked = false
+                    to = ""
+                    toFocused = true
+                } label: {
+                    Text(model.name(for: to) ?? model.formatted(to))
+                        .font(.body)
+                        .foregroundStyle(Color.accentColor)
+                        .lineLimit(1)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("compose.recipient")
+                .accessibilityHint(Text("Tap to change the recipient"))
+                Spacer(minLength: 0)
+            } else {
+                TextField("", text: $to)
+                    .keyboardType(.namePhonePad)
+                    .textContentType(.telephoneNumber)
+                    .autocorrectionDisabled()
+                    .focused($toFocused)
+                    .accessibilityIdentifier("compose.to")
+                    .submitLabel(.next)
+                    .onSubmit { toFocused = false; messageFocused = true }
+            }
+        }
+        .frame(minHeight: 44)
+        .padding(.horizontal, 16)
+    }
+
+    private func pick(_ number: String) {
+        to = number
+        picked = true
+        toFocused = false
+        messageFocused = true
     }
 
     private func send() {
@@ -1134,14 +1233,46 @@ struct ComposeView: View {
         done(model.thread(for: to))
     }
 
-    private var suggestions: [(String, String)] {
-        let q = to.lowercased()
-        var out: [(String, String)] = []
-        for c in model.contacts where c.name.lowercased().contains(q) || c.phones.contains(where: { $0.n.contains(q) }) {
-            for p in c.phones { out.append((c.name, p.n)) }
-            if out.count > 6 { break }
+    /// Each phone of every contact whose name or number matches what is typed (Persian letter variants and any number
+    /// notation match, as everywhere else in the app); at most 30.
+    private var suggestions: [ComposeSuggestion] {
+        var out: [ComposeSuggestion] = []
+        for c in model.contacts where SearchText.matches(to, names: [c.name], numbers: c.phones.map(\.n)) {
+            for p in c.phones { out.append(ComposeSuggestion(name: c.name, phone: p)) }
+            if out.count >= 30 { break }
         }
         return out
+    }
+}
+
+struct ComposeSuggestion: Identifiable {
+    let name: String
+    let phone: Phone
+    var number: String { phone.n }
+    var id: String { name + "\u{1F}" + phone.n }
+}
+
+/// A contact offered while typing a recipient: photo, name, and which of their numbers.
+private struct SuggestionRow: View {
+    @Environment(\.appModel) private var model
+    let suggestion: ComposeSuggestion
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Avatar(name: suggestion.name, photo: model.photo(for: suggestion.number), size: 36)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(suggestion.name).font(.body).foregroundStyle(.primary).lineLimit(1)
+                (label + Text(verbatim: "  ") + Text(verbatim: model.formatted(suggestion.number)))
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var label: Text {
+        if let l = suggestion.phone.label, !l.trimmingCharacters(in: .whitespaces).isEmpty { return Text(verbatim: l) }
+        return Text(LocalizedStringKey(suggestion.phone.type.capitalized))
     }
 }
 

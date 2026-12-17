@@ -3,13 +3,20 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   bearer,
+  DIAG_PATH,
+  DIAG_RETENTION_MS,
+  MAX_DIAG_BODY,
+  MAX_DIAG_UPLOADS_PER_ROLE,
   MAX_SIG,
   sameText,
   sendBarkPush,
   sha256hex,
   TURN_PATH,
+  validateDiagBody,
   validateRoomCreateBody,
   WS_PATH,
+  type DiagBody,
+  type DiagUpload,
   type Role,
 } from "./core";
 
@@ -33,6 +40,30 @@ function json(status: number, body: unknown): Response {
 
 function other(role: Role): Role { return role === "phone" ? "client" : "phone"; }
 
+async function readJsonLimited(req: Request, limit: number): Promise<unknown> {
+  const reader = req.body?.getReader();
+  if (!reader) throw new SyntaxError("empty body");
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => {});
+      throw new RangeError("request body too large");
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
@@ -47,6 +78,20 @@ export default {
       const status = await env.ROOMS.get(env.ROOMS.idFromName(roomCreate.room))
         .create(roomCreate.phoneHash, roomCreate.clientHash);
       return json(status, status === 201 ? { room: roomCreate.room } : { error: "exists" });
+    }
+    const diag = url.pathname.match(DIAG_PATH);
+    if (diag) {
+      if (req.method === "GET") {
+        const token = bearer(req.headers);
+        if (!token || !env.ENROLL_TOKEN || !sameText(token, env.ENROLL_TOKEN)) return json(401, { error: "unauthorized" });
+        const uploads = await env.ROOMS.get(env.ROOMS.idFromName(diag[1])).readDiagnostics();
+        return uploads === null ? json(404, { error: "no_room" }) : json(200, { uploads });
+      }
+      if (req.method !== "POST") return json(405, { error: "method" });
+      const role = url.searchParams.get("role");
+      if (role !== "phone" && role !== "client") return json(400, { error: "bad_role" });
+      if (!bearer(req.headers)) return json(401, { error: "unauthorized" });
+      return env.ROOMS.get(env.ROOMS.idFromName(diag[1])).fetch(req);
     }
     const turn = url.pathname.match(TURN_PATH);
     if (turn) {
@@ -71,6 +116,7 @@ export default {
 
 export class Room extends DurableObject<Env> {
   private colo: Promise<string | null> | undefined;
+  private diagWrite = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -84,10 +130,43 @@ export class Room extends DurableObject<Env> {
     return 201;
   }
 
+  async readDiagnostics(): Promise<DiagUpload[] | null> {
+    if (!await this.ctx.storage.get<RoomRecord>("room")) return null;
+    const records = await this.ctx.storage.list<DiagUpload>({ prefix: "diag:" });
+    return [...records.values()].sort((a, b) => b.received - a.received);
+  }
+
+  async storeDiagnostics(role: Role, body: DiagBody): Promise<void> {
+    const operation = this.diagWrite.then(async () => {
+      const now = Date.now();
+      const records = await this.ctx.storage.list<DiagUpload>({ prefix: "diag:" });
+      const retained: [string, DiagUpload][] = [];
+      for (const [key, upload] of records) {
+        if (upload.received < now - DIAG_RETENTION_MS) await this.ctx.storage.delete(key);
+        else retained.push([key, upload]);
+      }
+
+      const newest = retained.reduce((latest, [, upload]) => Math.max(latest, upload.received), 0);
+      const received = Math.max(now, newest + 1);
+      const next: DiagUpload = { ...body, role, received };
+      const key = `diag:${role}:${received}`;
+      await this.ctx.storage.put(key, next);
+      const uploadsForRole = [...retained, [key, next] as [string, DiagUpload]]
+        .filter(([, upload]) => upload.role === role)
+        .sort((a, b) => b[1].received - a[1].received);
+      for (const [oldKey] of uploadsForRole.slice(MAX_DIAG_UPLOADS_PER_ROLE)) {
+        await this.ctx.storage.delete(oldKey);
+      }
+    });
+    this.diagWrite = operation.catch(() => {});
+    await operation;
+  }
+
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    const isDiag = DIAG_PATH.test(url.pathname);
     const isTurn = TURN_PATH.test(url.pathname);
-    if (isTurn && req.method !== "POST") return json(405, { error: "method" });
+    if ((isDiag || isTurn) && req.method !== "POST") return json(405, { error: "method" });
     const roleValue = url.searchParams.get("role");
     if (roleValue !== "phone" && roleValue !== "client") return json(400, { error: "bad_role" });
     const role: Role = roleValue;
@@ -95,6 +174,20 @@ export class Room extends DurableObject<Env> {
     if (!rec) return json(404, { error: "no_room" });
     const hash = await sha256hex(bearer(req.headers) ?? "");
     if (!sameText(hash, role === "phone" ? rec.phoneHash : rec.clientHash)) return json(401, { error: "unauthorized" });
+
+    if (isDiag) {
+      let raw: unknown;
+      try {
+        raw = await readJsonLimited(req, MAX_DIAG_BODY);
+      } catch (error) {
+        return error instanceof RangeError ? json(413, { error: "too_large" }) : json(400, { error: "bad_json" });
+      }
+      const body = validateDiagBody(raw);
+      if (!body) return json(400, { error: "bad_shape" });
+      await this.storeDiagnostics(role, body);
+      console.log(JSON.stringify({ ev: "diag", role, entries: body.entries.length }));
+      return new Response(null, { status: 204 });
+    }
 
     if (isTurn) {
       if (!this.env.TURN_KEY_ID || !this.env.TURN_KEY_TOKEN) return json(503, { error: "turn_unconfigured" });

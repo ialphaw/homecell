@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import TetherCore
+@_spi(TetherApp) import TetherCore
 
 struct Conversation: Identifiable, Hashable {
     var id: Int64 { thread }
@@ -878,6 +878,7 @@ final class AppModel {
         let old = Int64(Date().addingTimeInterval(-120).timeIntervalSince1970 * 1000)
         for i in data.sms.indices where data.sms[i].id < 0 && data.sms[i].box == 4 && data.sms[i].date < old && !waiting.contains(data.sms[i].id) {
             data.sms[i].box = 5
+            ProblemLog.shared.record(.error, code: "sms.send_failed", message: "text was not delivered after the link dropped")
         }
     }
 
@@ -1140,6 +1141,7 @@ final class AppModel {
         linkState = s
         AppEvents.shared.add("link state: \(s.reportName)")
         if case .connected(let t) = s {
+            if t == "relay" { ProblemDiagnosticUploader.shared.uploadIfDue(model: self) }
             let restoringRelayCall = t == "relay" && relayCallLinkDropped && calls.hasCalls
             relayCallLinkDropped = false
             rtcAudioPath.relayDidReconnect()
@@ -1218,6 +1220,7 @@ final class AppModel {
                 self.callLinkGraceTask = nil
                 self.callLinkDroppedAt = nil
                 LinkJournal.shared.add("link not back and WebRTC audio idle for 3 s: ending calls here, and on the Android phone once it is back")
+                ProblemLog.shared.record(.error, code: "call.dropped", message: "call ended after a prolonged link loss")
                 self.calls.linkGaveUp()
                 self.activeCalls = [:]
                 self.remoteCalls = []
@@ -1373,6 +1376,9 @@ final class AppModel {
                 if let re = h.re, let p = pendingSms[re] {
                     if let i = data.sms.firstIndex(where: { $0.id == p.id }) { data.sms[i].box = r.ok ? 2 : 5 }
                     if r.state != "sent" { pendingSms[re] = nil }
+                    if !r.ok || r.state != "sent" {
+                        ProblemLog.shared.record(.error, code: "sms.send_failed", message: "text was not delivered")
+                    }
                     if !r.ok { lastError = String(localized: "Message not sent") + (r.err.map { ": \($0)" } ?? "") }
                 }
             case MsgType.contactsBatch:

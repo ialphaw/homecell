@@ -10,7 +10,7 @@ final class ProblemReportBuilderTests: XCTestCase {
         AppEvents.shared.add("link state: searching")
         let (text, _) = await ProblemReportBuilder.text(model: AppModel.shared)
         let titles = text.split(separator: "\n").filter { $0.hasPrefix("## ") }.map(String.init)
-        XCTAssertEqual(titles, ["## Device", "## Setup", "## Link", "## Calls and audio", "## Android phone (from its last status)", "## Link log", "## App events"])
+        XCTAssertEqual(titles, ["## Device", "## Setup", "## Link", "## Calls and audio", "## Android phone (from its last status)", "## Problems", "## Link log", "## App events"])
         XCTAssertTrue(text.hasPrefix("=== Homecell problem report ===\nApp: Homecell "))
         XCTAssertTrue(text.contains("· iPhone app\nCreated: "))
         XCTAssertTrue(text.contains("model: "))

@@ -48,7 +48,8 @@ final class AppEvents: @unchecked Sendable {
             ],
             linkLog: LinkJournal.shared.text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init),
             events: AppEvents.shared.newestFirst,
-            literals: [model.peerName])
+            literals: [model.peerName],
+            problemEntries: ProblemLog.shared.entries(limit: 50))
     }
 
     static func appLine() -> String {
@@ -228,6 +229,50 @@ final class AppEvents: @unchecked Sendable {
     /// Port types only ("BluetoothHFP", "Speaker"), never the names of devices.
     static func portTypes(_ ports: [AVAudioSessionPortDescription]) -> String {
         ports.isEmpty ? "-" : ports.map { $0.portType.rawValue }.joined(separator: ", ")
+    }
+}
+
+@MainActor
+final class ProblemDiagnosticUploader {
+    static let shared = ProblemDiagnosticUploader()
+    private var inFlight = false
+
+    func uploadIfDue(model: AppModel) {
+        guard !inFlight, model.isPaired, ProblemLog.shared.isUploadDue,
+              let config = (model.identity as? KeychainIdentityStore)?.savedRelay else { return }
+        guard let url = Self.endpoint(for: config) else {
+            ProblemLog.shared.record(.warn, code: "diag.upload_failed", message: "diagnostics upload failed")
+            return
+        }
+
+        let upload = ProblemLog.shared.prepareUpload(app: ProblemReportBuilder.appLine())
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = upload.body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(config.clientSecret)", forHTTPHeaderField: "Authorization")
+        inFlight = true
+        Task { [weak self] in
+            defer { self?.inFlight = false }
+            do {
+                let (_, response) = try await RelayPinning.session(pin: config.certPin).data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 204 else {
+                    ProblemLog.shared.record(.warn, code: "diag.upload_failed", message: "diagnostics upload failed")
+                    return
+                }
+                ProblemLog.shared.markUploaded(upload)
+            } catch {
+                ProblemLog.shared.record(.warn, code: "diag.upload_failed", message: "diagnostics upload failed")
+            }
+        }
+    }
+
+    private static func endpoint(for config: RelayConfig) -> URL? {
+        guard var components = URLComponents(string: config.endpointURL),
+              components.scheme != nil, components.host != nil else { return nil }
+        components.path = "/v1/rooms/\(config.room)/diag"
+        components.queryItems = [URLQueryItem(name: "role", value: "client")]
+        return components.url
     }
 }
 

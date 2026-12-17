@@ -29,7 +29,9 @@ class RelayStore(context: Context) : RelayPrefs {
      * [useTestRelay] is on. Writes always store the room as created.
      */
     override var config: RelayConfig?
-        get() = savedConfig?.let { if (useTestRelay) it.copy(baseUrl = RelayConfig.TEST_RELAY_URL) else it }
+        get() = savedConfig?.let {
+            if (useTestRelay && RelayConfig.TEST_RELAY_URL.isNotEmpty()) it.copy(baseUrl = RelayConfig.TEST_RELAY_URL) else it
+        }
         set(value) {
             prefs.edit().apply {
                 if (value == null) {
@@ -67,7 +69,7 @@ class RelayStore(context: Context) : RelayPrefs {
         set(value) = prefs.edit().putBoolean(FORCE_TEST_RELAY_TURN, value).apply()
 
     /** True when WebRTC call audio must use TURN only: the test relay and its TURN override are both on. */
-    val turnOnlyAudio: Boolean get() = useTestRelay && forceTestRelayTurn
+    val turnOnlyAudio: Boolean get() = useTestRelay && forceTestRelayTurn && RelayConfig.TEST_RELAY_URL.isNotEmpty()
 
     /** Bark device identifier used to route push requests, or null when unset. */
     override var barkDevice: String?

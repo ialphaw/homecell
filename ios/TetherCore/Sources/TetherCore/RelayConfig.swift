@@ -6,9 +6,6 @@ public struct RelayConfig: Equatable, Sendable, Codable, CustomStringConvertible
     public var room: String
     public var clientSecret: String
 
-    /// Self-hosted test relay on an Iranian VM, reached by IP with its certificate pinned.
-    public static let testRelayBaseURL = "https://203.0.113.10#sha256=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-
     /// The same room and secret on another relay.
     public func through(baseURL: String) -> RelayConfig {
         RelayConfig(baseURL: baseURL, room: room, clientSecret: clientSecret)

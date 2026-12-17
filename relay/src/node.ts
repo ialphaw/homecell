@@ -3,21 +3,28 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import {
   bearer,
+  DIAG_PATH,
+  DIAG_RETENTION_MS,
   HASH_RE,
+  MAX_DIAG_BODY,
+  MAX_DIAG_UPLOADS_PER_ROLE,
   MAX_SIG,
   ROOM_RE,
   sameText,
   sendBarkPush,
   sha256hex,
   TURN_PATH,
+  type DiagBody,
+  type DiagUpload,
   type Role,
+  validateDiagBody,
   validateRoomCreateBody,
   WS_PATH,
 } from "./core";
@@ -49,6 +56,14 @@ function json(res: ServerResponse, status: number, body: unknown): void {
 function requestBearer(req: IncomingMessage): string | null {
   const authorization = req.headers.authorization;
   return bearer(new Headers(authorization ? { authorization } : undefined));
+}
+
+function loadDiagUploads(path: string): DiagUpload[] {
+  if (!existsSync(path)) return [];
+  const stored: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (!stored || typeof stored !== "object" || Array.isArray(stored) ||
+      !Array.isArray((stored as { uploads?: unknown }).uploads)) throw new Error("diagnostics file must contain an uploads array");
+  return (stored as { uploads: DiagUpload[] }).uploads;
 }
 
 function loadRooms(path: string): Map<string, RoomRecord> {
@@ -91,31 +106,59 @@ export function createRelayServer(config: NodeRelayConfig, log: EventLogger = (l
 
   function saveRooms(): Promise<void> {
     const content = `${JSON.stringify(Object.fromEntries(rooms), null, 2)}\n`;
-    const operation = persistence.then(async () => {
+    return queuePersistence(async () => {
       await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
-      const temporary = `${roomFile}.${randomUUID()}.tmp`;
-      try {
-        await writeFile(temporary, content, { encoding: "utf8", mode: 0o600 });
-        await rename(temporary, roomFile);
-      } catch (error) {
-        await rm(temporary, { force: true });
-        throw error;
-      }
+      await atomicWrite(roomFile, content);
     });
-    persistence = operation.catch(() => {});
-    return operation;
   }
 
-  async function readJson(req: IncomingMessage): Promise<unknown> {
+  async function readJson(req: IncomingMessage, limit = 64 * 1024): Promise<unknown> {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of req) {
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += bytes.length;
-      if (size > 64 * 1024) throw new Error("request body too large");
+      if (size > limit) {
+        req.resume();
+        throw new RangeError("request body too large");
+      }
       chunks.push(bytes);
     }
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  }
+
+  async function atomicWrite(path: string, content: string): Promise<void> {
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    const temporary = `${path}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary, content, { encoding: "utf8", mode: 0o600 });
+      await rename(temporary, path);
+    } catch (error) {
+      await rm(temporary, { force: true });
+      throw error;
+    }
+  }
+
+  function queuePersistence(operation: () => Promise<void>): Promise<void> {
+    const queued = persistence.then(operation);
+    persistence = queued.catch(() => {});
+    return queued;
+  }
+
+  function saveDiag(room: string, role: Role, body: DiagBody): Promise<void> {
+    return queuePersistence(async () => {
+      const path = join(config.dataDir, "diag", `${room}.json`);
+      const now = Date.now();
+      const retained = loadDiagUploads(path).filter((upload) => upload.received >= now - DIAG_RETENTION_MS);
+      const newest = retained.reduce((latest, upload) => Math.max(latest, upload.received), 0);
+      const next: DiagUpload = { ...body, role, received: Math.max(now, newest + 1) };
+      const recentForRole = [...retained.filter((upload) => upload.role === role), next]
+        .sort((a, b) => b.received - a.received)
+        .slice(0, MAX_DIAG_UPLOADS_PER_ROLE);
+      const uploads = [...retained.filter((upload) => upload.role !== role), ...recentForRole]
+        .sort((a, b) => b.received - a.received);
+      await atomicWrite(path, `${JSON.stringify({ uploads }, null, 2)}\n`);
+    });
   }
 
   async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -143,6 +186,52 @@ export function createRelayServer(config: NodeRelayConfig, log: EventLogger = (l
         return json(res, 500, { error: "storage" });
       }
       return json(res, 201, { room: roomCreate.room });
+    }
+
+    const diag = url.pathname.match(DIAG_PATH);
+    if (diag) {
+      if (req.method === "GET") {
+        const token = requestBearer(req);
+        if (!token || !config.enrollToken || !sameText(token, config.enrollToken)) {
+          return json(res, 401, { error: "unauthorized" });
+        }
+        if (!rooms.has(diag[1])) return json(res, 404, { error: "no_room" });
+        await persistence;
+        try {
+          const uploads = loadDiagUploads(join(config.dataDir, "diag", `${diag[1]}.json`))
+            .sort((a, b) => b.received - a.received);
+          return json(res, 200, { uploads });
+        } catch {
+          return json(res, 500, { error: "storage" });
+        }
+      }
+      if (req.method !== "POST") return json(res, 405, { error: "method" });
+      const roleValue = url.searchParams.get("role");
+      if (roleValue !== "phone" && roleValue !== "client") return json(res, 400, { error: "bad_role" });
+      const token = requestBearer(req);
+      if (!token) return json(res, 401, { error: "unauthorized" });
+      const room = rooms.get(diag[1]);
+      if (!room) return json(res, 404, { error: "no_room" });
+      const role: Role = roleValue;
+      const expected = role === "phone" ? room.phoneHash : room.clientHash;
+      if (!sameText(await sha256hex(token), expected)) return json(res, 401, { error: "unauthorized" });
+
+      let raw: unknown;
+      try {
+        raw = await readJson(req, MAX_DIAG_BODY);
+      } catch (error) {
+        return error instanceof RangeError ? json(res, 413, { error: "too_large" }) : json(res, 400, { error: "bad_json" });
+      }
+      const body = validateDiagBody(raw);
+      if (!body) return json(res, 400, { error: "bad_shape" });
+      try {
+        await saveDiag(diag[1], role, body);
+      } catch {
+        return json(res, 500, { error: "storage" });
+      }
+      record({ ev: "diag", role, entries: body.entries.length });
+      res.writeHead(204).end();
+      return;
     }
 
     const turn = url.pathname.match(TURN_PATH);

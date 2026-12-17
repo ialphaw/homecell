@@ -562,6 +562,9 @@ struct Avatar: View {
 struct SimPicker: View {
     @Environment(\.appModel) private var model
     @Binding var sub: Int?
+    /// Set beside a message field: the button is a glass capsule of the field's one-line height, as the button
+    /// beside the field in Messages is.
+    var height: CGFloat? = nil
 
     var body: some View { bodyContent }
 
@@ -577,12 +580,23 @@ struct SimPicker: View {
                 }
                 .onAppear { hideKeyboard() }   // the menu must not open under / over the keyboard
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "simcard")
-                    Text(label).font(.caption.weight(.medium))
+                if let height {
+                    HStack(spacing: 5) {
+                        Image(systemName: "simcard").font(.subheadline)
+                        Text(label).font(.subheadline.weight(.medium)).lineLimit(1)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 12)
+                    .frame(height: height)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                } else {
+                    HStack(spacing: 4) {
+                        Image(systemName: "simcard")
+                        Text(label).font(.caption.weight(.medium))
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Color(.tertiarySystemFill), in: Capsule())
                 }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Color(.tertiarySystemFill), in: Capsule())
             }
             .accessibilityIdentifier("sim.picker")
         }

@@ -618,6 +618,11 @@ final class CallAudio: @unchecked Sendable {
         let rtt = link.lastRoundTripMs.map { "\($0) ms" } ?? "-"
         // Call statistics in the Link log: what a real call measured on this iPhone.
         let spreadMs = Double(playout.jitterFloor) / playRate * 1000
+        let gapShare = Double(snapshot.lost) / Double(max(1, snapshot.frames + snapshot.lost))
+        if gapShare > 0.03 || snapshot.worstGapMs > 400 {
+            ProblemLog.shared.record(.warn, code: "call.audio_poor",
+                                     message: String(format: "%@ gaps %.1f%% worst %.0fms", snapshot.path, gapShare * 100, snapshot.worstGapMs))
+        }
         if playout.concealedFrames > 0 { NSLog("[audio] %d lost frames filled by Opus concealment", playout.concealedFrames) }
         if !micHeard, Double(micSamples) >= 2 * (captureMono?.sampleRate ?? 48000) { LinkJournal.shared.add("call audio: the microphone captured only silence in this call") }
         LinkJournal.shared.add(String(format: "call audio: link round trip %@, playout delay %.0f ms (target %.0f, arrival spread asks %.0f), concealed %.0f ms, underruns %d, drained %.0f ms (speech %.0f ms), added %.0f ms, lost %d of %d frames, speech %d frames, arrival jitter %.1f ms, worst gap %.0f ms, drift %.0f ppm, io %.1f ms, out latency %.1f ms, path=%@, rtc_frames_tx=%d, rtc_frames_rx=%d, relay_frames_tx=%d, relay_frames_rx=%d, rtc_switches=%d, rtc_restarts=%d, rtc_reconnects=%d, rtc_survived_relay_drops=%d, relay_dropped_backlog=%d, rx_dropped_late=%d",

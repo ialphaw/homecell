@@ -513,3 +513,6 @@
 "Poor" = "ضعیف";
 "No connection" = "بدون اتصال";
 "Connection: %@" = "اتصال: %@";
+"Conversations" = "گفتگوها";
+"To:" = "به:";
+"Tap to change the recipient" = "برای تغییر گیرنده بزنید";
