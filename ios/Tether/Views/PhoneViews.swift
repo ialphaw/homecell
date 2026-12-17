@@ -51,7 +51,8 @@ struct RecentsView: View {
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
-            List(selection: $selection) {
+            // Selection only in Edit: outside it a touch that missed the row's buttons selected the row (grey) for good.
+            List(selection: Binding(get: { selecting ? selection : [] }, set: { if selecting { selection = $0 } })) {
                 if search.isEmpty && !selecting && !model.favourites.isEmpty {
                     Section("Favourites") {
                         ScrollView(.horizontal) {
@@ -193,6 +194,8 @@ struct RecentsView: View {
                     }
                 }
             }
+            // As in Phone: the tab bar gives way to Edit's bottom bar (Delete sat under it, out of reach).
+            .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
             .navigationDestination(isPresented: $showingNumberDetails) {
                 NumberDetailsView(number: detailsNumber)
             }

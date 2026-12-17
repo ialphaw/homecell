@@ -164,7 +164,7 @@ extension AppModel {
                 callScreen?.route = .bluetooth
                 callScreen?.selectedRoute = "00:11:22:33:44:55-tsco"
             }
-            if args.contains("-TetherDemoCarPlay") {   // CarPlay connected: the Audio button is the system route picker
+            if args.contains("-TetherDemoCarPlay") {   // CarPlay connected: the Audio menu lists iPhone, Speaker and the car
                 callScreen?.routes = AudioRoutes.options(inputs: [
                     RoutePort(type: "CarAudio", uid: "00:11:22:33:44:66-car", name: "Car")])
                 callScreen?.route = .car

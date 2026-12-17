@@ -1,4 +1,3 @@
-import AVKit
 import SwiftUI
 @_spi(TetherApp) import TetherCore
 
@@ -212,12 +211,8 @@ struct InCallView: View {
         Grid(horizontalSpacing: 28, verticalSpacing: 20) {
             if !keypad {
             GridRow {
-                if call.route == .car || call.routes.contains(where: { $0.kind == .car }) {
-                    // With CarPlay, iOS's own call controls (Dynamic Island, lock screen) show the route iOS chose and
-                    // ignore one an app sets: the system picker moves the audio so they agree.
-                    SystemRoutePicker(call: call)
-                        .accessibilityIdentifier("incall.audio.system")
-                } else if call.routes.contains(where: { !$0.kind.isBuiltIn }) {
+                // Our menu with CarPlay too: Apple's picker (AVRoutePickerView) has no iPhone (receiver) option in a call.
+                if call.routes.contains(where: { !$0.kind.isBuiltIn }) {
                     AudioRouteMenu(call: call) { model.calls.selectRoute($0) }
                 } else {
                     RoundControl(icon: call.speaker ? "speaker.wave.3.fill" : "speaker.wave.2.fill", label: "Speaker", on: call.speaker) {
@@ -455,39 +450,6 @@ struct AudioRouteMenu: View {
         .selectionHaptic(trigger: call.selectedRoute)
         .accessibilityLabel(Text("Audio"))
     }
-}
-
-/// The Audio control while CarPlay is connected: Apple's route picker (iPhone, Speaker, CarPlay, headsets) drawn as
-/// our round button. The call screen follows the route it picks through the route-change notification.
-struct SystemRoutePicker: View {
-    let call: CallScreen
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        VStack(spacing: 8) {
-            RoundFace(icon: AudioRouteMenu.icon(call.route == .receiver ? .speaker : call.route),
-                      on: !call.route.isBuiltIn || call.speaker)
-                .overlay { RoutePickerButton().frame(width: 78, height: 78) }
-            Text("Audio").font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-        }
-        .opacity(enabled ? 1 : 0.45)
-        .selectionHaptic(trigger: call.route)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("Audio"))
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// AVRoutePickerView with its own glyph hidden: the whole circle opens the system's audio route sheet.
-private struct RoutePickerButton: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let v = AVRoutePickerView()
-        v.tintColor = .clear
-        v.activeTintColor = .clear
-        v.prioritizesVideoDevices = false
-        return v
-    }
-    func updateUIView(_ v: AVRoutePickerView, context: Context) {}
 }
 
 struct RoundControl: View {

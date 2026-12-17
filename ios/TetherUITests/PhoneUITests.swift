@@ -76,6 +76,24 @@ final class PhoneUITests: TetherUITestCase {
         XCTAssertTrue(element("recent.0").exists, "cancelling the question cleared Recents")
     }
 
+    /// Edit: rows can be picked and deleted (selection works only there); Done leaves nothing selected.
+    func testRecentsEditSelectsAndDeletes() {
+        launch()
+        openTab("Recents")
+        tap(element("recents.edit"))
+        XCTAssertFalse(element("recents.delete").isEnabled, "Delete is on with nothing picked")
+        tap(element("recent.0"))
+        tap(element("recent.1"))
+        wait(element("recents.delete"))
+        XCTAssertTrue(element("recents.delete").isEnabled, "picking rows did not enable Delete")
+        captureScreenshot("recents-edit")
+        tap(element("recents.delete"))
+        waitGone(element("recent.0"), "the picked call is still in Recents")
+        waitGone(element("recent.1"), "the picked call is still in Recents")
+        wait(element("recent.2"), "a call that was not picked was deleted")
+        wait(element("recents.edit"), "Delete did not leave Edit")
+    }
+
     func testTappingACallOpensTheContact() {
         launch()
         openTab("Recents")
