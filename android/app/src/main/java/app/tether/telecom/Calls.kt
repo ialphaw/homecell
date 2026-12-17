@@ -116,6 +116,7 @@ object CallRegistry {
     private fun ended(c: Call, cid: String) {
         goneIds[c] = cid
         endedIds.add(cid)
+        endRequestedIds.remove(cid)
         listeners.forEach { it(info(c, cid).copy(state = "ended")) }
         firstOutgoing.remove(c)
         progress.forget(cid)
@@ -170,6 +171,8 @@ object CallRegistry {
 
     /** Ids of calls that ended in this process: a late end / reject for one of them must not hit another call. */
     private val endedIds = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    /** Calls Telecom has been asked to disconnect; a subsequent answer must not put one on hold. */
+    private val endRequestedIds = ConcurrentHashMap.newKeySet<String>()
 
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) = publish(call)
@@ -205,21 +208,44 @@ object CallRegistry {
             d.can(Call.Details.CAPABILITY_HOLD), d.disconnectCause?.let { CallTone.of(it.tone) }, alerting)
     }
 
-    fun answer(cid: String) = table[cid]?.answer(VideoProfile.STATE_AUDIO_ONLY) != null
+    /**
+     * Answers [cid]; right after a client ended the other call (the iPhone's End & Accept: `call.end`, then
+     * `call.answer`), only once that call is gone, as [endActiveAndAnswer] does.
+     */
+    fun answer(cid: String): Boolean {
+        val ringing = table[cid] ?: return false
+        val ending = table.values().filter { call ->
+            call !== ringing && table.idOf(call)?.let(endRequestedIds::contains) == true &&
+                call.stateCompat() != Call.STATE_DISCONNECTED
+        }
+        if (ending.isEmpty()) {
+            ringing.answer(VideoProfile.STATE_AUDIO_ONLY)
+        } else {
+            answerAfterCallsEnd(ringing, ending, disconnectOthers = false)
+        }
+        return true
+    }
+
     /** The call for an id from a client; if the id is unknown (e.g. the Android phone app restarted) but only one call exists, that one. */
     private fun callFor(cid: String): Call? = chooseCall(cid, table.byIds, endedIds)?.also { if (table[cid] == null) Log.w(TAG, "call $cid unknown, using the only call") }
+
+    /** Disconnects [c] and remembers that its end was asked for, until it is gone ([answer] waits for it). */
+    private fun requestDisconnect(c: Call) {
+        table.idOf(c)?.let(endRequestedIds::add)
+        c.disconnect()
+    }
 
     /** Reject a ringing call; a call that is no longer ringing is ended instead (the client's view was late). */
     fun reject(cid: String): Boolean {
         val c = callFor(cid) ?: return false
-        if (c.stateCompat() == Call.STATE_RINGING) c.reject(false, null) else c.disconnect()
+        if (c.stateCompat() == Call.STATE_RINGING) c.reject(false, null) else requestDisconnect(c)
         return true
     }
 
     /** End a call; a call still ringing is rejected (disconnect would only silence it on some builds). */
     fun end(cid: String): Boolean {
         val c = callFor(cid) ?: return false
-        if (c.stateCompat() == Call.STATE_RINGING) c.reject(false, null) else c.disconnect()
+        if (c.stateCompat() == Call.STATE_RINGING) c.reject(false, null) else requestDisconnect(c)
         Log.i(TAG, "end requested for $cid (${stateName(c.stateCompat())})")
         return true
     }
@@ -258,13 +284,14 @@ object CallRegistry {
     }
 
     /**
-     * Call waiting, "end and answer": ends the active call(s), then answers [cid] once they are gone (answering at once
-     * would put the active call on hold instead), or after 2 s at the latest. Runs on the main thread.
+     * Answers [ringing] once [others] are gone (disconnected first with [disconnectOthers]), or after 2 s at the latest:
+     * answered while another call is still up, Telecom puts that call on hold instead of letting it end.
      */
-    fun endActiveAndAnswer(cid: String): Boolean {
-        val ringing = table[cid] ?: return false
-        val others = table.values().filter { it !== ringing && it.stateCompat() in setOf(Call.STATE_ACTIVE, Call.STATE_DIALING, Call.STATE_CONNECTING) }
-        if (others.isEmpty()) return answer(cid)
+    private fun answerAfterCallsEnd(ringing: Call, others: List<Call>, disconnectOthers: Boolean) {
+        if (others.isEmpty()) {
+            if (isTracked(ringing) && ringing.stateCompat() == Call.STATE_RINGING) ringing.answer(VideoProfile.STATE_AUDIO_ONLY)
+            return
+        }
         val done = java.util.concurrent.atomic.AtomicBoolean(false)
         val watchers = ArrayList<Pair<Call, Call.Callback>>()
         val go = Runnable {
@@ -281,8 +308,20 @@ object CallRegistry {
             o.registerCallback(cb, main)
             watchers.add(o to cb)
         }
-        others.forEach { it.disconnect() }
+        if (disconnectOthers) others.forEach(::requestDisconnect)
+        if (others.all { it.stateCompat() == Call.STATE_DISCONNECTED || !isTracked(it) }) main.post(go)
         main.postDelayed(go, 2000)
+    }
+
+    /**
+     * Call waiting, "end and answer": ends the active call(s), then answers [cid] once they are gone (answering at once
+     * would put the active call on hold instead), or after 2 s at the latest. Runs on the main thread.
+     */
+    fun endActiveAndAnswer(cid: String): Boolean {
+        val ringing = table[cid] ?: return false
+        val others = table.values().filter { it !== ringing && it.stateCompat() in setOf(Call.STATE_ACTIVE, Call.STATE_DIALING, Call.STATE_CONNECTING) }
+        if (others.isEmpty()) return answer(cid)
+        answerAfterCallsEnd(ringing, others, disconnectOthers = true)
         Log.i(TAG, "end and answer: ${others.size} call(s) ended for $cid")
         return true
     }

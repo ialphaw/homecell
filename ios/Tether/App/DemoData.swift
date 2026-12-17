@@ -147,6 +147,15 @@ extension AppModel {
             if args.contains("-TetherDemoRinging") {
                 callScreen?.state = "ringing"; callScreen?.incoming = true; callScreen?.connectedAt = nil
             }
+            // -TetherDemoWaiting: Daniel calls during the call with Sara (call waiting; -TetherDemoNoHold: Sara's call
+            // cannot be held). -TetherDemoTwoCalls: Daniel's call answered, Sara's on hold.
+            if let sara = callScreen, args.contains("-TetherDemoWaiting") || args.contains("-TetherDemoTwoCalls") {
+                let waiting = args.contains("-TetherDemoWaiting")
+                callScreen = CallScreen(uuid: UUID(), number: "+15550102", name: "Daniel Brooks", state: waiting ? "ringing" : "active",
+                                        incoming: true, connectedAt: waiting ? nil : Date().addingTimeInterval(-12), sub: 3)
+                callScreen?.other = OtherCall(uuid: sara.uuid, number: sara.number, name: sara.name, state: waiting ? "active" : "holding",
+                                              connectedAt: sara.connectedAt, hold: !args.contains("-TetherDemoNoHold"))
+            }
             showCallScreen = !args.contains("-TetherDemoBanner")
             if args.contains("-TetherDemoRoutes") {   // the audio menu with a headset and a car (no Bluetooth in the simulator)
                 callScreen?.routes = AudioRoutes.options(inputs: [

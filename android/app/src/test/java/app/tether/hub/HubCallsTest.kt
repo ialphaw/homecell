@@ -3,6 +3,7 @@ package app.tether.hub
 import android.telecom.Call
 import android.telecom.TelecomManager
 import app.tether.core.T
+import app.tether.telecom.CallRegistry
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,6 +28,10 @@ class HubCallsTest {
 
     @Before fun setUp() { Phone.reset(); Phone.hubHearsCalls() }
     @After fun tearDown() = Phone.tearDown()
+
+    private fun callbacks(call: Call): List<Call.Callback> =
+        org.robolectric.util.ReflectionHelpers.getField<List<Any>>(call, "mCallbackRecords")
+            .map { org.robolectric.util.ReflectionHelpers.callInstanceMethod(it, "getCallback") }
 
     private fun cid(c: FakeClient) = c.await(T.CALL_STATE).b.getString("cid")
 
@@ -58,6 +63,25 @@ class HubCallsTest {
         val asked = Phone.telecomAsked.map { it.substringBefore('(') }
         assertEquals(listOf("holdCall", "unholdCall", "playDtmfTone", "disconnectCall"), asked)
         assertTrue(Phone.telecomAsked[2].contains("5"))
+    }
+
+    @Test fun endingActiveCallThenAnsweringWaitingCallWaitsForDisconnect() {
+        val c = FakeClient(app).connect()
+        val active = Phone.ring("+10000000001", state = Call.STATE_ACTIVE)
+        val waiting = Phone.ring("+10000000002")
+        val activeId = CallRegistry.cidOf(active)
+        val waitingId = CallRegistry.cidOf(waiting)
+        Phone.telecomAsked.clear()
+
+        c.send(T.CALL_END, JSONObject().put("cid", activeId), id = null)
+        c.send(T.CALL_ANSWER, JSONObject().put("cid", waitingId), id = null)
+
+        assertEquals(listOf("disconnectCall"), Phone.telecomAsked.map { it.substringBefore('(') })
+        Phone.changed(active, Call.STATE_DISCONNECTED)
+        callbacks(active).forEach { it.onStateChanged(active, Call.STATE_DISCONNECTED) }
+        Phone.idle()
+        waitFor { Phone.telecomAsked.any { it.startsWith("answerCall") } }
+        assertEquals(listOf("disconnectCall", "answerCall"), Phone.telecomAsked.map { it.substringBefore('(') })
     }
 
     @Test fun rejectingARingingCallRejectsItAndEndingARingingCallToo() {

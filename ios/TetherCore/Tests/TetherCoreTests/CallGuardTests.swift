@@ -84,4 +84,33 @@ final class CallGuardTests: XCTestCase {
         XCTAssertFalse(g.shouldResend(cid: "c4", stillRinging: true, now: t.addingTimeInterval(31)), "gave up")
         XCTAssertFalse(g.contains("c4"))
     }
+
+    private func call(_ cid: String, _ state: String, hold: Bool = true) -> CallInfo {
+        CallInfo(cid: cid, num: "+1000000000\(cid.suffix(1))", state: state, dir: "in", hold: hold)
+    }
+
+    /// A call waiting takes the screen with the call in progress beside it; with two calls the active one is shown and
+    /// the held one beside it; an ended call is never either.
+    func testCallStackShowsTheWaitingCallThenTheActiveOne() {
+        let waiting = [call("c1", "active"), call("c2", "ringing")]
+        XCTAssertEqual(CallStack.main(waiting)?.cid, "c2")
+        XCTAssertEqual(CallStack.other(waiting, main: CallStack.main(waiting))?.cid, "c1")
+        let two = [call("c2", "holding"), call("c1", "active"), call("c3", "ended")]
+        XCTAssertEqual(CallStack.main(two)?.cid, "c1")
+        XCTAssertEqual(CallStack.other(two, main: CallStack.main(two))?.cid, "c2")
+        XCTAssertNil(CallStack.other([call("c1", "active"), call("c2", "ended")], main: call("c1", "active")))
+    }
+
+    /// Hold & Accept only when the call in progress can be held; a call that is not active (on hold, still dialing)
+    /// leaves a plain Accept, as on the Android phone's own screen.
+    func testCallWaitingAnswers() {
+        XCTAssertEqual(CallStack.answers(mainState: "ringing", otherState: nil, otherHolds: true), [.answer])
+        XCTAssertEqual(CallStack.answers(mainState: "ringing", otherState: "active", otherHolds: true), [.holdAndAnswer, .endAndAnswer])
+        XCTAssertEqual(CallStack.answers(mainState: "ringing", otherState: "active", otherHolds: false), [.endAndAnswer])
+        XCTAssertEqual(CallStack.answers(mainState: "ringing", otherState: "holding", otherHolds: true), [.answer])
+        XCTAssertEqual(CallStack.answers(mainState: "active", otherState: "active", otherHolds: true), [])
+        XCTAssertTrue(CallStack.canSwap(mainState: "active", otherState: "holding"))
+        XCTAssertFalse(CallStack.canSwap(mainState: "holding", otherState: "active"))
+        XCTAssertFalse(CallStack.canSwap(mainState: "active", otherState: nil))
+    }
 }

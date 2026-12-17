@@ -24,12 +24,11 @@ interface Transport {
      */
     val packets: Boolean get() = false
     fun start(onBytes: (ByteArray, Int) -> Unit, onClosed: () -> Unit)
+    /** Whether this audio frame should be dropped before it consumes a sealed-record counter. */
+    fun shouldDropAudio(): Boolean = false
     fun write(bytes: ByteArray)
-    /** Returns false only when an audio payload was intentionally dropped before entering the transport queue. */
-    fun write(bytes: ByteArray, audio: Boolean): Boolean {
-        write(bytes)
-        return true
-    }
+    /** Writes a record after it has been sealed; transports must not drop it. */
+    fun write(bytes: ByteArray, audio: Boolean) { write(bytes) }
     val audioDroppedForBacklog: Long get() = 0L
     fun close()
 }

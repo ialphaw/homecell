@@ -159,12 +159,12 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
                 val it = nextItem() ?: continue
                 if (it.raw != null) { transport.write(it.raw.encoded()); noteTx(); continue }
                 if (it.audio && SystemClock.elapsedRealtime() - it.at > 60) { audioDelay.droppedLate(); continue }
-                val s = session ?: continue
-                val written = transport.write(s.seal(it.channel, it.payload).encoded(), it.audio)
-                if (!written) {
+                if (it.audio && transport.shouldDropAudio()) {
                     audioDelay.droppedOverflow()
                     continue
                 }
+                val s = session ?: continue
+                transport.write(s.seal(it.channel, it.payload).encoded(), it.audio)
                 noteTx()
                 // Start the pause after the call state goes out, even if a slow record held up the ring.
                 if (it.pauseBulkAfter) bulkPausedUntil = SystemClock.elapsedRealtime() + CALL_SETUP_BULK_PAUSE_MS

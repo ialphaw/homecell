@@ -98,6 +98,9 @@
 "Add" = "Ekle";
 "Decline" = "Reddet";
 "Accept" = "Kabul et";
+"Hold & Accept" = "Beklet ve yanıtla";
+"End & Accept" = "Bitir ve yanıtla";
+"Swap" = "Değiştir";
 "Hide" = "Gizle";
 "calling…" = "aranıyor…";
 "Incoming call" = "Gelen arama";

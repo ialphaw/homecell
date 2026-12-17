@@ -712,3 +712,45 @@ public struct AnswerGuard: Sendable {
         return false
     }
 }
+
+/// Two calls at once, decided as the Android phone's own call screen does (CallScreen.kt): which call a client's call
+/// screen shows, and what it offers for the other one.
+public enum CallStack {
+    public enum Answer: Equatable, Sendable { case answer, holdAndAnswer, endAndAnswer }
+
+    static func rank(_ state: String) -> Int {
+        switch state {
+        case "ringing": 0
+        case "active": 1
+        case "dialing", "connecting": 2
+        case "holding": 3
+        default: 9
+        }
+    }
+
+    private static func ordered(_ calls: [CallInfo]) -> [CallInfo] {
+        calls.filter { !$0.isEnded }.sorted { (rank($0.state), $0.cid) < (rank($1.state), $1.cid) }
+    }
+
+    /// The call to show: a ringing one first (call waiting: answer it or not), then the active one, one being dialed,
+    /// a held one. Never an ended one.
+    public static func main(_ calls: [CallInfo]) -> CallInfo? { ordered(calls).first }
+
+    /// The other call beside [main]: the call in progress under a ringing one, or the held one.
+    public static func other(_ calls: [CallInfo], main: CallInfo?) -> CallInfo? {
+        ordered(calls).first { $0.cid != main?.cid }
+    }
+
+    /// How a ringing call can be answered: plainly, or (another call active: call waiting) with that call put on hold,
+    /// where the network allows it, or ended first.
+    public static func answers(mainState: String, otherState: String?, otherHolds: Bool) -> [Answer] {
+        guard mainState == "ringing" else { return [] }
+        guard otherState == "active" else { return [.answer] }
+        return otherHolds ? [.holdAndAnswer, .endAndAnswer] : [.endAndAnswer]
+    }
+
+    /// Swap: the shown call active and the other on hold; resuming the held one puts the active one on hold.
+    public static func canSwap(mainState: String, otherState: String?) -> Bool {
+        mainState == "active" && otherState == "holding"
+    }
+}

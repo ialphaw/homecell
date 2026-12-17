@@ -284,7 +284,10 @@ final class AppModel {
             refreshRelayCallWatchdog()
         }
     }
-    private static let defaultCallLinkGraceDuration = Duration.seconds(8)
+    /// How long a call stays up here ("Reconnecting…") while the link is down. The Android phone keeps the call and gives
+    /// its audio back to this iPhone when it reconnects; 8 s ended calls that came back a second later (2026-12-17: drops
+    /// of 4 s, 7.5 s and 9.2 s in one call).
+    private static let defaultCallLinkGraceDuration = Duration.seconds(60)
     @ObservationIgnored private var callLinkGraceTask: Task<Void, Never>?
     @ObservationIgnored private var callLinkDroppedAt: UInt64?
     @ObservationIgnored private var relayCallLinkDropped = false
@@ -1194,8 +1197,8 @@ final class AppModel {
     private func beginCallLinkGrace() {
         cancelCallLinkGrace()
         callLinkDroppedAt = DispatchTime.now().uptimeNanoseconds
-        LinkJournal.shared.add("link dropped during a call: keeping the call for 8 s")
         let grace = callLinkGraceDurationForTests ?? Self.defaultCallLinkGraceDuration
+        LinkJournal.shared.add("link dropped during a call: keeping the call for \(grace.components.seconds) s")
         callLinkGraceTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: grace) } catch { return }
             guard let self else { return }
@@ -1214,8 +1217,8 @@ final class AppModel {
                 }
                 self.callLinkGraceTask = nil
                 self.callLinkDroppedAt = nil
-                LinkJournal.shared.add("link not back and WebRTC audio idle for 3 s: ending calls here")
-                self.calls.linkLost()
+                LinkJournal.shared.add("link not back and WebRTC audio idle for 3 s: ending calls here, and on the Android phone once it is back")
+                self.calls.linkGaveUp()
                 self.activeCalls = [:]
                 self.remoteCalls = []
                 return

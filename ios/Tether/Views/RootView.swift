@@ -300,7 +300,7 @@ private struct CallBottomAccessory: View {
 
     var body: some View {
         if let call = model.callScreen {
-            callRow(call, extra: model.remoteCalls.count)
+            callRow(call, extra: model.remoteCalls.count + (call.other == nil ? 0 : 1))
         } else if let remote = model.remoteCalls.first {
             remoteRow(remote, extra: model.remoteCalls.count - 1)
         }
@@ -335,7 +335,16 @@ private struct CallBottomAccessory: View {
                     model.calls.end(call.uuid)
                 }
                 glyphButton("phone.fill", fill: .green, label: "Answer", id: "call.accessory.answer") {
-                    model.calls.answer(call.uuid)
+                    // A call waiting: Answer holds the call in progress. Where that call cannot be held, the call
+                    // screen asks (End & Accept) instead of ending it unasked.
+                    if call.answers.contains(.holdAndAnswer) {
+                        model.calls.answerWaiting(call.uuid, endingOthers: false)
+                    } else if call.answers == [.answer] {
+                        model.calls.answer(call.uuid)
+                    } else {
+                        model.callScreenDismissed = false
+                        model.showCallScreen = true
+                    }
                 }
             } else {
                 if !compact && call.state != "ended" {

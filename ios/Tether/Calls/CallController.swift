@@ -28,6 +28,24 @@ struct CallScreen: Equatable {
     var route: RouteKind = .receiver
     var routes: [RouteOption] = []
     var selectedRoute = RouteOption.iPhoneID
+    /// The other call beside this one: the call in progress under a call waiting, or the held one (CallStack).
+    var other: OtherCall?
+
+    /// Answer choices while this call rings: with another call active, Hold & Accept (where that call can be held)
+    /// and End & Accept instead of Accept.
+    var answers: [CallStack.Answer] { CallStack.answers(mainState: state, otherState: other?.state, otherHolds: other?.hold ?? false) }
+    var canSwap: Bool { CallStack.canSwap(mainState: state, otherState: other?.state) }
+}
+
+/// The second call as the call screen and the call bar show it.
+struct OtherCall: Equatable {
+    var uuid: UUID
+    var number: String
+    var name: String?
+    var state: String          // "active", "holding", "dialing", "ringing"
+    var connectedAt: Date?
+    /// The network lets it be held (Hold & Accept is offered for it).
+    var hold: Bool
 }
 
 /// Maps the Android phone's calls onto CallKit (native incoming screen, lock screen too) and drives the in-app
@@ -71,6 +89,14 @@ final class CallController: NSObject {
     private var pendingNumber = "", cancelledNumber = ""
     /// Holds we asked for ourselves (a hold done on the Android phone is mirrored into CallKit instead).
     private var holdRequested = Set<UUID>()
+    /// A hold CallKit asked for with a second call in play (the first half of its Hold & Accept, or of a swap from the
+    /// lock screen): the Android phone holds the active call by itself when the other one is answered or resumed (its
+    /// own Hold & Accept and Swap are Call.answer / Call.unhold alone), and a hold sent alongside races that on the
+    /// network (GSM: a hold while a call waits accepts it). Sent only if no answer or resume follows within a second.
+    private var pendingHold: (uuid: UUID, task: Task<Void, Never>)?
+    /// The held call resumed here last, and when: the hold of the other call that comes with a swap is left to the
+    /// Android phone.
+    private var resumed: (uuid: UUID, at: Date)?
     private var dialWatchdog: Task<Void, Never>?
     /// A dial placed while the link to the Android phone is down waits here for it (DialLinkWait.seconds), then fails.
     private var linkWaitTask: Task<Void, Never>?
@@ -306,6 +332,23 @@ final class CallController: NSObject {
     /// A call going on here or with its audio somewhere else ("On … · Move here"): a new call asks first.
     var hasLiveCall: Bool { hasCalls || !remote.isEmpty }
 
+    /// Call waiting: answers [uuid] with the call in progress put on hold (the Android phone holds it as it answers), or
+    /// ended first (End & Accept: the Android phone answers once that call has gone).
+    func answerWaiting(_ uuid: UUID, endingOthers: Bool) {
+        if endingOthers {
+            for (cid, other) in uuids where other != uuid && ["active", "dialing", "connecting"].contains(lastState[cid] ?? "") {
+                end(other)
+            }
+        }
+        answer(uuid)
+    }
+
+    /// Swap: resumes the held call; the Android phone puts the active one on hold as it does (as its own Swap does).
+    func swap() {
+        guard let held = uuids.first(where: { lastState[$0.key] == "holding" })?.value else { return }
+        setHeld(held, false)
+    }
+
     /// "End & Call": ends every call, ours through CallKit, one on another client by telling the Android phone.
     func endAll() {
         for uuid in Array(uuids.values) { end(uuid) }
@@ -537,12 +580,17 @@ final class CallController: NSObject {
         }
         answeredHere.remove(uuid); reportedConnecting.remove(uuid); reportedConnected.remove(uuid); mirrored.remove(uuid)
         startPerformed.remove(uuid); placedHere.remove(uuid); answerCueGiven.remove(uuid)
+        if pendingHold?.uuid == uuid { pendingHold?.task.cancel(); pendingHold = nil }
         // Close the call screen at once (another call takes it over if there is one).
-        if model.callScreen?.uuid == uuid {
+        if let shown = model.callScreen, shown.uuid == uuid {
             model.callScreen = nextScreen()
-            if model.callScreen != nil { routeChanged() }
+            if model.callScreen != nil {
+                model.callScreen?.muted = shown.muted
+                routeChanged()
+            }
             if model.callScreen == nil { model.showCallScreen = false; if flash { model.flash(String(localized: "Call ended")) } }
         }
+        refreshOther()
         if !hasCalls && toneCall == nil {
             model.audio.stop()
             speakerWanted = false
@@ -551,10 +599,12 @@ final class CallController: NSObject {
         }
     }
 
+    /// The call the screen shows once the one on it is gone (CallStack.main: the active one before a held one).
     private func nextScreen() -> CallScreen? {
-        guard let (uuid, _) = cids.first, let c = info[uuid] else { return nil }
+        guard let c = CallStack.main(Array(info.values)), let uuid = uuids[c.cid] else { return nil }
         var s = CallScreen(uuid: uuid, number: c.num, name: model.name(for: c.num) ?? (model.useAndroidNames ? c.name : nil), state: c.state,
                            incoming: c.isIncoming, sub: c.sub)
+        if c.state == "ringing" && answeredHere.contains(uuid) { s.state = "connecting" }
         s.held = c.state == "holding"
         if c.state == "active" { s.connectedAt = c.since.map { Date(millis: $0) } ?? Date() }
         return s
@@ -563,8 +613,24 @@ final class CallController: NSObject {
     /// Mirrors a call into the in-app call screen (`force`: the user just answered it, so it takes the screen).
     private func updateScreen(_ uuid: UUID, force: Bool = false) {
         guard let c = info[uuid] else { return }
-        var s = model.callScreen?.uuid == uuid ? model.callScreen! :
+        let shown = model.callScreen
+        // The screen shows the call that matters most (CallStack.main: a call waiting, then the active call before a
+        // held one), as the Phone app does; a call answered here takes it at once. A dial still waiting for its call id
+        // keeps the screen, and so does nothing else while one call is shown.
+        let main = CallStack.main(Array(info.values)).flatMap { uuids[$0.cid] }
+        let shownIsCall = shown.map { info[$0.uuid] != nil } ?? false
+        guard force || shown == nil || shown?.uuid == uuid || shown?.state == "ended" || (shownIsCall && main == uuid) else {
+            refreshOther()
+            return
+        }
+        var s = shown?.uuid == uuid ? shown! :
             CallScreen(uuid: uuid, number: c.num, name: nil, state: c.state, incoming: c.isIncoming, sub: c.sub)
+        if let shown, shown.uuid != uuid {
+            // Another call takes the screen: the microphone mute and the audio route are the Android phone's and
+            // this iPhone's, not a call's.
+            s.muted = shown.muted; s.speaker = shown.speaker
+            s.route = shown.route; s.routes = shown.routes; s.selectedRoute = shown.selectedRoute
+        }
         s.number = c.num
         s.name = model.name(for: c.num) ?? (model.useAndroidNames ? c.name : nil)
         // Answered here and the Android phone has not confirmed yet: the in-call layout, "Connecting…", not Accept again.
@@ -572,13 +638,22 @@ final class CallController: NSObject {
         s.sub = c.sub
         s.held = c.state == "holding"
         if c.state == "active", s.connectedAt == nil { s.connectedAt = c.since.map { Date(millis: $0) } ?? Date() }
-        // Only take over the screen for the current call, or when nothing is shown.
-        if force || model.callScreen == nil || model.callScreen?.uuid == uuid || model.callScreen?.state == "ended" {
-            let fresh = model.callScreen?.uuid != uuid
-            if fresh { model.callScreenDismissed = false }
-            model.callScreen = s
-            if fresh { routeChanged() }   // a new screen: fill in the route and the audio menu
+        let fresh = shown?.uuid != uuid
+        // A first call shows its screen again; a second one taking it (call waiting, a swap) leaves it where the user put it.
+        if fresh && !shownIsCall { model.callScreenDismissed = false }
+        model.callScreen = s
+        refreshOther()
+        if fresh { routeChanged() }   // a new screen: fill in the route and the audio menu
+    }
+
+    /// The second call beside the one on screen (the call in progress under a call waiting, or the held one).
+    private func refreshOther() {
+        guard let s = model.callScreen else { return }
+        let o = CallStack.other(Array(info.values), main: info[s.uuid]).flatMap { c in
+            uuids[c.cid].map { OtherCall(uuid: $0, number: c.num, name: model.name(for: c.num) ?? (model.useAndroidNames ? c.name : nil),
+                                         state: c.state, connectedAt: c.since.map { Date(millis: $0) }, hold: c.hold) }
         }
+        if model.callScreen?.other != o { model.callScreen?.other = o }
     }
 
     /// A call ended on this iPhone that the Android phone may still have (the end was made while the link was down):
@@ -603,9 +678,18 @@ final class CallController: NSObject {
         }
     }
 
+    /// The link stayed down past the call grace: the calls end here and, once the link is back, on the Android phone
+    /// too (reconcile), as a hang-up here would. Left alone there, a call still up came back here a second later and its
+    /// screen opened again (2026-12-17 11:01:33, the link back 1.1 s after the calls were ended here).
+    func linkGaveUp() {
+        for cid in uuids.keys { hungUp.hungUp(cid) }
+        linkLost()
+    }
+
     /// Link lost: we can no longer control the calls, so end them here (they continue on the Android phone).
     func linkLost() {
         finishEndTone(reportEnd: true)
+        pendingHold?.task.cancel(); pendingHold = nil; resumed = nil
         for (_, uuid) in uuids { reportEnded(uuid, .failed) }
         uuids.removeAll(); cids.removeAll(); lastState.removeAll(); info.removeAll(); remote.removeAll()
         if let p = pendingOutgoing { reportEnded(p, .failed); pendingOutgoing = nil }
@@ -759,6 +843,7 @@ extension CallController: CXProviderDelegate {
             self.pendingOutgoing = nil; self.clearLinkWait(); self.mirrored.removeAll(); self.answeredHere.removeAll()
             self.reportedConnecting.removeAll(); self.reportedConnected.removeAll(); self.startPerformed.removeAll()
             self.remote.removeAll(); self.hungUp.reset(); self.answers.reset(); self.endedHere.removeAll()
+            self.pendingHold?.task.cancel(); self.pendingHold = nil; self.resumed = nil
             self.audioSessionActive = false; self.speakerWanted = false
             self.model.callScreen = nil
             self.model.audio.stop()
@@ -884,6 +969,10 @@ extension CallController {
     }
 
     func performAnswer(_ uuid: UUID) {
+        if let p = pendingHold, p.uuid != uuid {
+            p.task.cancel(); pendingHold = nil
+            LinkJournal.shared.add("hold & accept: the Android phone holds \(cids[p.uuid] ?? "the call") as it answers")
+        }
         answeredHere.insert(uuid)
         CallAudio.configureSession(speaker: speakerWanted)
         Microphone.checkForCall("answer")
@@ -951,9 +1040,42 @@ extension CallController {
             return true
         }
         holdRequested.insert(uuid)
-        model.send(MsgType.callHold, CallHold(cid: cid, on: on))
         if model.callScreen?.uuid == uuid { model.callScreen?.held = on }
+        if on {
+            let others = info.filter { $0.key != uuid }
+            if let r = resumed, r.uuid != uuid, others[r.uuid] != nil, Date().timeIntervalSince(r.at) < 1.5 {
+                LinkJournal.shared.add("swap: the Android phone holds \(cid) as it resumes the other call")
+                return true
+            }
+            if others.contains(where: { $0.value.isIncoming && $0.value.state == "ringing" && answeredHere.contains($0.key) }) {
+                LinkJournal.shared.add("hold & accept: the Android phone holds \(cid) as it answers")
+                return true
+            }
+            if others.values.contains(where: { ($0.isIncoming && $0.state == "ringing") || $0.state == "holding" }) {
+                deferHold(uuid, cid)
+                return true
+            }
+        } else {
+            if let p = pendingHold, p.uuid != uuid {
+                p.task.cancel(); pendingHold = nil
+                LinkJournal.shared.add("swap: the Android phone holds \(cids[p.uuid] ?? "the call") as it resumes \(cid)")
+            }
+            resumed = (uuid, Date())
+        }
+        model.send(MsgType.callHold, CallHold(cid: cid, on: on))
         return true
+    }
+
+    /// Holds [uuid] in a second unless an answer or a resume of the other call comes first (pendingHold).
+    private func deferHold(_ uuid: UUID, _ cid: String) {
+        pendingHold?.task.cancel()
+        let task = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, !Task.isCancelled, self.pendingHold?.uuid == uuid, self.cids[uuid] == cid else { return }
+            self.pendingHold = nil
+            self.model.send(MsgType.callHold, CallHold(cid: cid, on: true))
+        }
+        pendingHold = (uuid, task)
     }
 
     func performDtmf(_ uuid: UUID, _ digits: String) {

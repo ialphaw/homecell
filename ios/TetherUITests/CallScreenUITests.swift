@@ -17,6 +17,45 @@ final class CallScreenUITests: TetherUITestCase {
         XCTAssertFalse(element("incall.noAudio").exists, "the no-audio notice shows with the helper running")
     }
 
+    /// Call waiting (2026-12-17): Daniel rings during the call with Sara. As in the Phone app: Decline, End & Accept and
+    /// Hold & Accept, with Sara's call shown above.
+    func testCallWaitingOffersHoldAndEndAccept() {
+        launch(["-TetherDemoCall", "-TetherDemoWaiting"])
+        wait(element("incall.holdAccept"), "no Hold & Accept")
+        wait(text("Daniel Brooks"))
+        for id in ["incall.decline", "incall.endAccept", "incall.other"] {
+            XCTAssertTrue(element(id).exists, "\(id) missing")
+        }
+        XCTAssertFalse(element("incall.accept").exists, "a plain Accept beside the call-waiting answers")
+        XCTAssertTrue(element("incall.other").label.contains("Sara Ahmadi"), element("incall.other").label)
+        captureScreenshot("call-waiting")
+    }
+
+    /// The call in progress cannot be held: End & Accept only, never a Hold & Accept that would fail.
+    func testCallWaitingWithoutHoldOffersEndAcceptOnly() {
+        launch(["-TetherDemoCall", "-TetherDemoWaiting", "-TetherDemoNoHold"])
+        wait(element("incall.endAccept"), "no End & Accept")
+        XCTAssertFalse(element("incall.holdAccept").exists)
+    }
+
+    /// Two calls: Hold becomes Swap, the held call above.
+    func testTwoCallsShowSwapAndTheHeldCall() {
+        launch(["-TetherDemoCall", "-TetherDemoTwoCalls"])
+        wait(element("incall.swap"), "no Swap")
+        XCTAssertFalse(element("incall.hold").exists, "Hold beside Swap")
+        XCTAssertTrue(element("incall.other").label.contains("Sara Ahmadi"), element("incall.other").label)
+        captureScreenshot("two-calls")
+    }
+
+    /// A call waiting in the bar above the tabs: Decline and Answer, the call in progress counted as "+1".
+    func testCallWaitingInTheCallBar() {
+        launch(["-TetherDemoCall", "-TetherDemoWaiting", "-TetherDemoBanner"])
+        wait(element("call.accessory.answer"), "no Answer in the call bar")
+        XCTAssertTrue(element("call.accessory.decline").exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "+1")).firstMatch.exists, "no +1")
+        captureScreenshot("call-waiting-bar")
+    }
+
     func testEndClosesTheCallScreen() {
         launch(["-TetherDemoCall"])
         tap(element("incall.end"))

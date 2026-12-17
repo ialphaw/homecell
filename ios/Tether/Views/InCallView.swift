@@ -109,6 +109,11 @@ struct InCallView: View {
 
     private func header(_ call: CallScreen) -> some View {
         VStack(spacing: 8) {
+            if let other = call.other, call.state != "ended" {
+                otherCallRow(call, other)
+                    .padding(.bottom, 10)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             if !keypad || call.state == "ended" {
                 Avatar(name: displayName(call), photo: model.photo(for: call.number), size: 88, style: .monogram)
                     .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
@@ -154,6 +159,30 @@ struct InCallView: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .animation(.smooth(duration: 0.3), value: call.other)
+    }
+
+    /// The second call above the one on screen, as the Phone app shows it: who, and on hold or how long. Tapping a
+    /// held call swaps to it.
+    private func otherCallRow(_ call: CallScreen, _ other: OtherCall) -> some View {
+        let name = (model.useAndroidNames ? other.name : nil) ?? model.name(for: other.number) ?? model.formatted(other.number)
+        let status = CallScreen(uuid: other.uuid, number: other.number, name: other.name, state: other.state, incoming: false,
+                                connectedAt: other.connectedAt, sub: nil)
+        return Button { if call.canSwap { model.calls.swap() } } label: {
+            HStack(spacing: 8) {
+                Avatar(name: name, photo: model.photo(for: other.number), size: 24, style: .monogram)
+                Text(verbatim: name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                CallStatusText(call: status).font(.subheadline).opacity(0.7)
+            }
+            .padding(.leading, 6).padding(.trailing, 14)
+            .frame(height: 36)
+            .callGlass(in: Capsule())
+        }
+        .buttonStyle(PressScale())
+        .allowsHitTesting(call.canSwap)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(call.canSwap ? Text("Swap") : Text(verbatim: ""))
+        .accessibilityIdentifier("incall.other")
     }
 
     private func displayName(_ call: CallScreen) -> String {
@@ -190,11 +219,17 @@ struct InCallView: View {
                     }
                     .accessibilityIdentifier("incall.speaker")
                 }
-                RoundControl(icon: call.held ? "pause.fill" : "pause", label: "Hold", on: call.held) {
-                    model.calls.setHeld(call.uuid, !call.held)
+                if call.canSwap {
+                    // Two calls, the other on hold: Hold becomes Swap, as in the Phone app.
+                    RoundControl(icon: "arrow.triangle.swap", label: "Swap", on: false) { model.calls.swap() }
+                        .accessibilityIdentifier("incall.swap")
+                } else {
+                    RoundControl(icon: call.held ? "pause.fill" : "pause", label: "Hold", on: call.held) {
+                        model.calls.setHeld(call.uuid, !call.held)
+                    }
+                    .disabled(call.state != "active" && call.state != "holding")
+                    .accessibilityIdentifier("incall.hold")
                 }
-                .disabled(call.state != "active" && call.state != "holding")
-                .accessibilityIdentifier("incall.hold")
                 RoundControl(icon: call.muted ? "mic.slash.fill" : "mic.slash", label: "Mute", on: call.muted) {
                     model.calls.setMuted(call.uuid, !call.muted)
                 }
@@ -254,10 +289,46 @@ struct InCallView: View {
         .padding(.horizontal, 12)
     }
 
-    /// What sits at the bottom: Decline/Accept while ringing, End alone during a busy or failure tone (it stops the
-    /// tone at once), nothing once the call is over (the screen is closing), otherwise the two rows of controls.
+    /// Call waiting, as in the Phone app: Decline, End & Accept, and Hold & Accept when the call in progress can be held.
+    private func waitingControls(_ call: CallScreen) -> some View {
+        HStack(alignment: .top) {
+            labelled(CallButton(color: .red, icon: "phone.down.fill") { model.calls.end(call.uuid) }
+                .accessibilityIdentifier("incall.decline"), String(localized: "Decline"))
+            Spacer(minLength: 12)
+            labelled(CallButton(color: .green, icon: "phone.fill") { model.calls.answerWaiting(call.uuid, endingOthers: true) }
+                .overlay(alignment: .topTrailing) { answerBadge("phone.down.fill", .red) }
+                .accessibilityLabel(Text("End & Accept"))
+                .accessibilityIdentifier("incall.endAccept"), String(localized: "End & Accept"))
+            if call.answers.contains(.holdAndAnswer) {
+                Spacer(minLength: 12)
+                labelled(CallButton(color: .green, icon: "phone.fill") { model.calls.answerWaiting(call.uuid, endingOthers: false) }
+                    .overlay(alignment: .topTrailing) { answerBadge("pause.fill", Color(white: 0.3)) }
+                    .accessibilityLabel(Text("Hold & Accept"))
+                    .accessibilityIdentifier("incall.holdAccept"), String(localized: "Hold & Accept"))
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    /// What happens to the call in progress, on the corner of a call-waiting answer button.
+    private func answerBadge(_ icon: String, _ fill: Color) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 28, height: 28)
+            .background(fill, in: Circle())
+            .overlay(Circle().stroke(.black.opacity(0.35), lineWidth: 2))
+            .offset(x: 4, y: -4)
+            .accessibilityHidden(true)
+    }
+
+    /// What sits at the bottom: Decline/Accept while ringing (Decline, End & Accept, Hold & Accept for a call waiting),
+    /// End alone during a busy or failure tone (it stops the tone at once), nothing once the call is over (the screen is
+    /// closing), otherwise the two rows of controls.
     @ViewBuilder private func bottomControls(_ call: CallScreen) -> some View {
-        if call.state == "ringing" {
+        if call.state == "ringing" && call.answers != [.answer] {
+            waitingControls(call)
+        } else if call.state == "ringing" {
             incomingControls(call)
         } else if call.state == "ended" {
             if call.endTone != nil { endButton(call) } else { Color.clear.frame(height: 102) }

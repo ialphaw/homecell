@@ -79,7 +79,8 @@ final class CallControllerTests: XCTestCase {
     }
 
     private func call(_ state: String, tone: String? = nil, dir: String = "out", cid: String = "c1") -> CallInfo {
-        CallInfo(cid: cid, num: "+10000000001", state: state, dir: dir, cause: tone == "busy" ? "BUSY" : nil, hold: true, tone: tone)
+        CallInfo(cid: cid, num: cid == "c1" ? "+10000000001" : "+10000000002", state: state, dir: dir,
+                 cause: tone == "busy" ? "BUSY" : nil, hold: true, tone: tone)
     }
 
     /// A dialed call that ends busy: the call screen says "Busy" and the tone plays for CallEndTone.seconds, then the
@@ -229,6 +230,130 @@ final class CallControllerTests: XCTestCase {
         feed(m, wire(MsgType.callState, call("ringing", dir: "in")))
 
         await fulfillment(of: [reconnectAttempt], timeout: 0.4)
+    }
+
+    /// 2026-12-17: the link came back 1.1 s after the grace ended the call here, the Android phone still had it, and its
+    /// screen opened again. A call given up here is ended there on reconnect instead, never shown again.
+    func testCallGivenUpAfterTheGraceIsEndedOnReconnectNotReopened() async throws {
+        m.callLinkGraceDurationForTests = .milliseconds(20)
+        m.linkChanged(.connected(transport: "relay"))
+        feed(m, wire(MsgType.callState, call("active")))
+        m.linkChanged(.searching)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertNil(m.callScreen, "given up after the grace")
+
+        var sent: [(String, String?)] = []
+        m.sentForTests = { type, body, _, _ in sent.append((type, (body as? CallRef)?.cid)) }
+        m.linkChanged(.connected(transport: "relay"))
+        feed(m, wire(MsgType.callList, CallList(calls: [call("active")])))
+
+        XCTAssertTrue(sent.contains { $0.0 == MsgType.callEnd && $0.1 == "c1" }, "ended on the Android phone")
+        XCTAssertNil(m.callScreen, "not shown again")
+        XCTAssertFalse(m.calls.hasCalls)
+    }
+
+    /// A second call ringing during a call takes the screen with the call in progress beside it (Decline, End & Accept,
+    /// Hold & Accept); declined, the screen goes back to the call in progress.
+    func testCallWaitingTakesTheScreenAndGivesItBack() throws {
+        let c = m.calls
+        c.handle(call("active", dir: "in"))
+        let first = try XCTUnwrap(m.callScreen?.uuid)
+        c.handle(call("ringing", dir: "in", cid: "c2"))
+        XCTAssertNotEqual(m.callScreen?.uuid, first)
+        XCTAssertEqual(m.callScreen?.state, "ringing")
+        XCTAssertEqual(m.callScreen?.other?.uuid, first)
+        XCTAssertEqual(m.callScreen?.other?.state, "active")
+        XCTAssertEqual(m.callScreen?.answers, [.holdAndAnswer, .endAndAnswer])
+
+        c.handle(call("ended", dir: "in", cid: "c2"))
+        XCTAssertEqual(m.callScreen?.uuid, first)
+        XCTAssertEqual(m.callScreen?.state, "active")
+        XCTAssertNil(m.callScreen?.other)
+    }
+
+    /// Two calls: the active one on screen with Swap, the held one beside it; after a swap the screen follows.
+    func testTwoCallsShowTheActiveOneAndFollowASwap() throws {
+        let c = m.calls
+        c.handle(call("active", dir: "in"))
+        c.handle(call("ringing", dir: "in", cid: "c2"))
+        c.handle(call("holding", dir: "in"))
+        c.handle(call("active", dir: "in", cid: "c2"))
+        let second = try XCTUnwrap(m.callScreen?.uuid)
+        XCTAssertEqual(m.callScreen?.state, "active")
+        XCTAssertEqual(m.callScreen?.other?.state, "holding")
+        XCTAssertTrue(m.callScreen?.canSwap == true)
+
+        c.handle(call("holding", dir: "in", cid: "c2"))
+        c.handle(call("active", dir: "in"))
+        XCTAssertNotEqual(m.callScreen?.uuid, second, "the resumed call takes the screen")
+        XCTAssertEqual(m.callScreen?.other?.uuid, second)
+        XCTAssertEqual(m.callScreen?.other?.state, "holding")
+    }
+
+    /// CallKit performs the start action of a call shown here (live on the Android phone when it came): until it has,
+    /// actions on the call count as mirrored. In tests CallKit never performs it, so do it as CallKit would.
+    private func started(_ uuids: UUID?...) {
+        for case let u? in uuids { m.calls.performStart(u, number: "") }
+    }
+
+    private func holds() -> (sent: () -> [CallHold], answers: () -> [String]) {
+        var holds: [CallHold] = [], answers: [String] = []
+        m.sentForTests = { type, body, _, _ in
+            if let h = body as? CallHold { holds.append(h) }
+            if type == MsgType.callAnswer, let r = body as? CallRef { answers.append(r.cid) }
+        }
+        return ({ holds }, { answers })
+    }
+
+    /// CallKit's Hold & Accept is a hold of the call in progress, then the answer: only the answer goes to the Android
+    /// phone, which holds the call itself as it answers (a hold sent first raced it on the network).
+    func testHoldAndAcceptSendsOnlyTheAnswer() async throws {
+        let c = m.calls
+        c.handle(call("active", dir: "in"))
+        c.handle(call("ringing", dir: "in", cid: "c2"))
+        let waiting = try XCTUnwrap(m.callScreen?.uuid), first = try XCTUnwrap(m.callScreen?.other?.uuid)
+        started(first)
+        let log = holds()
+        XCTAssertTrue(c.performHold(first, true))
+        c.performAnswer(waiting)
+        try await Task.sleep(for: .milliseconds(1300))
+        XCTAssertEqual(log.sent(), [], "no hold sent")
+        XCTAssertEqual(log.answers(), ["c2"])
+    }
+
+    /// A hold with a call waiting that no answer follows is still sent, a moment later.
+    func testAHoldWithACallWaitingIsSentWhenNoAnswerFollows() async throws {
+        let c = m.calls
+        c.handle(call("active", dir: "in"))
+        c.handle(call("ringing", dir: "in", cid: "c2"))
+        let first = try XCTUnwrap(m.callScreen?.other?.uuid)
+        started(first)
+        let log = holds()
+        XCTAssertTrue(c.performHold(first, true))
+        XCTAssertEqual(log.sent(), [])
+        try await Task.sleep(for: .milliseconds(1300))
+        XCTAssertEqual(log.sent(), [CallHold(cid: "c1", on: true)])
+    }
+
+    /// A swap (hold of the active call and resume of the held one, in either order) sends only the resume: the Android
+    /// phone holds the active call as it resumes the other.
+    func testSwapSendsOnlyTheResumeInEitherOrder() async throws {
+        let c = m.calls
+        c.handle(call("holding", dir: "in"))
+        c.handle(call("active", dir: "in", cid: "c2"))
+        let active = try XCTUnwrap(m.callScreen?.uuid), held = try XCTUnwrap(m.callScreen?.other?.uuid)
+        started(active, held)
+        var log = holds()
+        XCTAssertTrue(c.performHold(active, true))
+        XCTAssertTrue(c.performHold(held, false))
+        try await Task.sleep(for: .milliseconds(1300))
+        XCTAssertEqual(log.sent(), [CallHold(cid: "c1", on: false)], "hold first, then resume")
+
+        log = holds()
+        XCTAssertTrue(c.performHold(held, false))
+        XCTAssertTrue(c.performHold(active, true))
+        try await Task.sleep(for: .milliseconds(1300))
+        XCTAssertEqual(log.sent(), [CallHold(cid: "c1", on: false)], "resume first, then hold")
     }
 
     func testNoToneEndsAtOnce() {

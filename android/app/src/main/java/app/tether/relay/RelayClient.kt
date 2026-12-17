@@ -317,6 +317,7 @@ class RelayClient(
         replacement = RelayTransport(
             room = room,
             sendBytes = { bytes, audio -> sendBinary(webSocket, run, bytes, audio, backlog) },
+            shouldDrop = { shouldDropAudio(webSocket, run, backlog) },
             onLocalClose = { closeForReconnect(webSocket, run, replacement) },
             droppedBacklog = { backlog.droppedAudioFrames },
         )
@@ -334,6 +335,11 @@ class RelayClient(
         return true
     }
 
+    private fun shouldDropAudio(webSocket: WebSocket, run: Long, backlog: RelayAudioBacklog): Boolean = synchronized(lock) {
+        if (!isCurrent(webSocket, run) || !connected) return@synchronized false
+        backlog.shouldDropAudio(SystemClock.elapsedRealtime(), webSocket.queueSize())
+    }
+
     private fun sendBinary(
         webSocket: WebSocket,
         run: Long,
@@ -343,12 +349,7 @@ class RelayClient(
     ): RelayWriteResult = synchronized(lock) {
         if (!isCurrent(webSocket, run) || !connected) return@synchronized RelayWriteResult.FAILED
         val now = SystemClock.elapsedRealtime()
-        val queueBytes = webSocket.queueSize()
-        if (audio) {
-            if (backlog.shouldDropAudio(now, queueBytes)) return@synchronized RelayWriteResult.DROPPED
-        } else {
-            backlog.observe(queueBytes)
-        }
+        backlog.observe(webSocket.queueSize())
         if (!webSocket.send(bytes.toByteString())) return@synchronized RelayWriteResult.FAILED
         backlog.sent(bytes.size, audio, now)
         backlog.observe(webSocket.queueSize())

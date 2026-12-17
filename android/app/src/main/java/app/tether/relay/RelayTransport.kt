@@ -7,6 +7,7 @@ import java.io.IOException
 class RelayTransport internal constructor(
     room: String,
     private val sendBytes: (ByteArray, Boolean) -> RelayWriteResult,
+    private val shouldDrop: () -> Boolean,
     private val onLocalClose: () -> Unit,
     private val droppedBacklog: () -> Long,
 ) : Transport {
@@ -48,17 +49,18 @@ class RelayTransport internal constructor(
         closeCallback?.invoke()
     }
 
+    override fun shouldDropAudio(): Boolean {
+        if (synchronized(lock) { closed }) return false
+        return shouldDrop()
+    }
+
     override fun write(bytes: ByteArray) {
         write(bytes, audio = false)
     }
 
-    override fun write(bytes: ByteArray, audio: Boolean): Boolean {
+    override fun write(bytes: ByteArray, audio: Boolean) {
         if (synchronized(lock) { closed }) throw IOException("closed")
-        return when (sendBytes(bytes, audio)) {
-            RelayWriteResult.SENT -> true
-            RelayWriteResult.DROPPED -> false
-            RelayWriteResult.FAILED -> throw IOException("closed")
-        }
+        if (sendBytes(bytes, audio) == RelayWriteResult.FAILED) throw IOException("closed")
     }
 
     override fun close() { markClosed(local = true) }
@@ -88,7 +90,7 @@ class RelayTransport internal constructor(
     }
 }
 
-internal enum class RelayWriteResult { SENT, DROPPED, FAILED }
+internal enum class RelayWriteResult { SENT, FAILED }
 
 /** Tracks accepted WebSocket writes until OkHttp's queue reports that their bytes have drained. */
 internal class RelayAudioBacklog {

@@ -133,6 +133,9 @@
 "Add" = "افزودن";
 "Decline" = "رد";
 "Accept" = "پاسخ";
+"Hold & Accept" = "نگه‌داشتن و پاسخ";
+"End & Accept" = "قطع و پاسخ";
+"Swap" = "جابه‌جایی";
 "Hide" = "پنهان";
 "calling…" = "در حال تماس…";
 "Incoming call" = "تماس ورودی";
