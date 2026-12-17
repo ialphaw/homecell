@@ -157,12 +157,18 @@ extension AppModel {
                                               connectedAt: sara.connectedAt, hold: !args.contains("-TetherDemoNoHold"))
             }
             showCallScreen = !args.contains("-TetherDemoBanner")
-            if args.contains("-TetherDemoRoutes") {   // the audio menu with a headset and a car (no Bluetooth in the simulator)
+            if args.contains("-TetherDemoRoutes") {   // the audio menu with two headsets (no Bluetooth in the simulator)
                 callScreen?.routes = AudioRoutes.options(inputs: [
                     RoutePort(type: "BluetoothHFP", uid: "00:11:22:33:44:55-tsco", name: "Headset"),
-                    RoutePort(type: "CarAudio", uid: "00:11:22:33:44:66-car", name: "Car")])
+                    RoutePort(type: "HeadsetMicrophone", uid: "wired-headset", name: "Wired Headset")])
                 callScreen?.route = .bluetooth
                 callScreen?.selectedRoute = "00:11:22:33:44:55-tsco"
+            }
+            if args.contains("-TetherDemoCarPlay") {   // CarPlay connected: the Audio button is the system route picker
+                callScreen?.routes = AudioRoutes.options(inputs: [
+                    RoutePort(type: "CarAudio", uid: "00:11:22:33:44:66-car", name: "Car")])
+                callScreen?.route = .car
+                callScreen?.selectedRoute = "00:11:22:33:44:66-car"
             }
         }
     }

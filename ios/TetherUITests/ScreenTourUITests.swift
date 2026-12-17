@@ -246,6 +246,18 @@ final class MotionTourUITests: TetherUITestCase {
         mark("end")
     }
 
+    /// Each call button held down as a finger does (an XCUITest tap releases at once, which hid the press motion).
+    func testMotionPressHold() {
+        launch(["-TetherDemoCall"], animated: true); sleep(4)
+        for id in ["mute", "speaker", "hold", "mute", "keypad"] {
+            step("hold-\(id)") {
+                let e = element("incall.\(id)")
+                if e.waitForExistence(timeout: 6) { e.press(forDuration: 0.8) }
+            }
+        }
+        mark("end")
+    }
+
     func testMotionCall() {
         launch(["-TetherDemoCall", "-TetherDemoDialing"], animated: true); sleep(4)
         mark("call-dialing-idle"); sleep(2)

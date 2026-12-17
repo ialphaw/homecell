@@ -114,12 +114,23 @@ final class CallScreenUITests: TetherUITestCase {
         wait(element("incall.end"), "a call button closed the call screen")
     }
 
-    func testAudioMenuWithHeadsetAndCar() {
+    func testAudioMenuWithHeadsets() {
         launch(["-TetherDemoCall", "-TetherDemoRoutes"])
         tap(button("Audio"))
         wait(button("Headset"), "the audio menu has no headset")
-        XCTAssertTrue(button("Car").exists)
+        XCTAssertTrue(button("Wired Headset").exists)
         XCTAssertTrue(button("Speaker").exists)
+    }
+
+    /// With CarPlay the Audio button is iOS's own route picker (so the Dynamic Island shows the same route), not our menu.
+    func testCarPlayUsesSystemRoutePicker() {
+        launch(["-TetherDemoCall", "-TetherDemoCarPlay"])
+        wait(element("incall.audio.system"), "no system route picker with CarPlay connected")
+        XCTAssertFalse(element("incall.speaker").exists, "the Speaker toggle should give way to the system picker")
+        element("incall.audio.system").tap()
+        sleep(1)
+        captureScreenshot("carplay-route-picker")
+        XCTAssertFalse(button("Car").exists, "our own audio menu opened (it lists the car)")
     }
 
     func testBusyCall() {
