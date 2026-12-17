@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+The first Homecell release: Tether 1.3.8 forked, renamed and rebuilt for one owner's two phones (an Android phone with
+the SIM at home, an iPhone away from it) talking over the internet.
+
+### Relay
+
+- Calls and texts reach the iPhone over the internet through a small relay (a Cloudflare Worker with Durable
+  Objects), end to end encrypted as before; the pairing QR code carries the relay room.
+- Self-hosted relay for places where the Cloudflare domain is filtered: the same relay as a single Node file with a
+  pinned self-signed certificate plus coturn, set up on a fresh Ubuntu VM by `relay/selfhost/setup.sh`
+  (see [docs/SELFHOST.md](docs/SELFHOST.md)). **Iran relay (test)** and **Audio through Iran relay (test)** move an
+  existing pairing there without re-pairing.
+- Bark pushes wake the iPhone for calls (repeated for up to 30 s) and texts (sender and text shown).
+
+### Call audio
+
+- WebRTC call audio with the relay as fallback, sent on both paths, Opus FEC and deeper playout buffers; recovers from
+  a stalled relay, survives relay drops and link losses of up to 60 s, and restarts ICE quickly on network changes.
+
+### iPhone
+
+- An iOS 26 native redesign of every tab: Recents, Contacts, Keypad, Messages and Link, the call screen in the iOS 26
+  Phone layout, a call bar above the tabs, a link-status capsule with a quality dot.
+- Call waiting (Hold & Accept, End & Accept, Swap), Move here for a call on the Android phone, CarPlay and speaker
+  routes, iPhone contacts in every view.
+- Messages: search lists matching conversations once and matching texts with the hit in bold, as Messages does; a
+  rebuilt composer and New Message sheet.
+
+### Diagnostics
+
+- Both apps keep a scrubbed problem log (crashes, hangs, relay faults, failed or dropped calls, poor call audio,
+  failed texts) and send it to your own relay once a day; `tools/weekly-check.py` turns it into a weekly report
+  (see [docs/WEEKLY-CHECK.md](docs/WEEKLY-CHECK.md)).
+
 ## 1.3.8 — 2026-12-09
 
 ### iPhone

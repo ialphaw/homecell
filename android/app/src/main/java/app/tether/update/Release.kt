@@ -11,7 +11,7 @@ class Release(val version: String, val versionCode: Long, val apkName: String, v
               val sumsUrl: String) {
 
     companion object {
-        const val REPO = "amirwmr/tether"
+        const val REPO = "ialphaw/homecell"
         const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
         private const val DOWNLOADS = "https://github.com/$REPO/releases/download"
         const val SUMS = "SHA256SUMS"

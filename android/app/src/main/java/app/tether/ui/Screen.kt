@@ -38,7 +38,7 @@ abstract class Screen : Activity() {
     protected lateinit var content: LinearLayout
     protected lateinit var bottom: LinearLayout
     protected val main = Handler(Looper.getMainLooper())
-    protected val updater by lazy { Updater.get(this, "Tether-A54") }
+    protected val updater by lazy { Updater.get(this, "Homecell-Android") }
     private val refresh: () -> Unit = { main.post { if (!isFinishing) render() } }
 
     enum class Tone { ACCENT, OK, WARN, BAD, NEUTRAL }
@@ -411,7 +411,7 @@ abstract class Screen : Activity() {
 
     companion object {
         private const val ROW = "row"
-        const val REPO = "https://github.com/amirwmr/tether"
+        const val REPO = "https://github.com/ialphaw/homecell"
         const val NEW_ISSUE = "$REPO/issues/new/choose"
         const val SETUP_GUIDE = "$REPO/blob/main/docs/INSTALL.md"
     }

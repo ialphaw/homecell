@@ -204,7 +204,7 @@ class Updater private constructor(private val ctx: Context, private val apkPrefi
 
         @Volatile private var instance: Updater? = null
 
-        /** [apkPrefix]: the release asset name before "-<version>.apk", "Tether-A54" or "Tether-Client". */
+        /** [apkPrefix]: the release asset name before "-<version>.apk", "Homecell-Android" or "Homecell-Client". */
         fun get(ctx: Context, apkPrefix: String): Updater = instance ?: synchronized(this) {
             instance ?: Updater(ctx.applicationContext, apkPrefix).also { instance = it }
         }

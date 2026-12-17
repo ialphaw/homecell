@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """AltStore / SideStore source for the iPhone app.
 
-  tools/altstore-source.py make --ipa dist/Tether-1.2.0-unsigned.ipa --version 1.2.0 --date 2026-11-25 \
+  tools/altstore-source.py make --ipa dist/Homecell-1.2.0-unsigned.ipa --version 1.2.0 --date 2026-11-25 \
       --notes-file notes.txt --download-url https://github.com/<owner>/<repo>/releases/download/v1.2.0/<file> \
       --out dist/altstore.json
   tools/altstore-source.py validate dist/altstore.json
   tools/altstore-source.py selftest          (used by tools/test-all.sh: builds a fake IPA, makes and validates)
 
 The release workflow publishes the result as a release asset, so the source has the stable address
-https://github.com/amirwmr/tether/releases/latest/download/altstore.json (docs/INSTALL.md). Bundle id, version,
+https://github.com/ialphaw/homecell/releases/latest/download/altstore.json (docs/INSTALL.md). Bundle id, version,
 build number and minimum iOS are read from the IPA's own Info.plist, so the source can never disagree with it.
 Format: https://faq.altstore.io/developers/make-a-source (standard library only; runs on CI runners as is).
 """
 import argparse, io, json, os, plistlib, re, sys, tempfile, zipfile
 
-REPO = "https://github.com/amirwmr/tether"
-RAW = "https://raw.githubusercontent.com/amirwmr/tether/main"
+REPO = "https://github.com/ialphaw/homecell"
+RAW = "https://raw.githubusercontent.com/ialphaw/homecell/main"
 SCREENSHOTS = ["recents", "thread", "one-time-code", "contacts", "keypad", "in-call", "phone-tools", "messages-persian"]
 
 

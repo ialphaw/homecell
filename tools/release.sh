@@ -9,9 +9,6 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
-AUTHOR_NAME="Amir Mohammad Rezaei"
-AUTHOR_EMAIL="73078630+amirwmr@users.noreply.github.com"
-
 version_code() {   # same rule as android/app/build.gradle.kts
   local v=$1 base pre n
   [[ $v =~ '^([0-9]+)\.([0-9]+)\.([0-9]+)(-[A-Za-z]+\.?([0-9]+)?)?$' ]] || { print -u2 "bad version '$v' (want 1.2.3 or 1.2.3-rc.1)"; return 2 }
@@ -41,6 +38,11 @@ case $mode in
 esac
 
 die() { print -u2 "release: $*"; exit 1 }
+# The release commit and tag carry this repository's own git identity (--notes and --code, used by the workflow,
+# need none).
+AUTHOR_NAME=$(git config user.name || true)
+AUTHOR_EMAIL=$(git config user.email || true)
+[[ -n $AUTHOR_NAME && -n $AUTHOR_EMAIL ]] || die "set git user.name and user.email first"
 marketing=${ver%%-*}
 date=$(date +%Y-%m-%d)
 
@@ -81,7 +83,7 @@ print -r -- "$changelog" > CHANGELOG.md
 git add VERSION ios/project.yml ios/Tether.xcodeproj/project.pbxproj CHANGELOG.md
 export GIT_COMMITTER_NAME=$AUTHOR_NAME GIT_COMMITTER_EMAIL=$AUTHOR_EMAIL
 git -c user.name="$AUTHOR_NAME" -c user.email="$AUTHOR_EMAIL" commit -q -m "Release $ver"
-git -c user.name="$AUTHOR_NAME" -c user.email="$AUTHOR_EMAIL" tag -a "v$ver" -m "Tether $ver"
+git -c user.name="$AUTHOR_NAME" -c user.email="$AUTHOR_EMAIL" tag -a "v$ver" -m "Homecell $ver"
 print "Release $ver committed and tagged v$ver. To publish (the workflow builds and creates the GitHub Release):"
 print "    git push origin main"
 print "    git push origin v$ver"

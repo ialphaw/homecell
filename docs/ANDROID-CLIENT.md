@@ -86,7 +86,7 @@ and call history. The SIM phone stays in a bag; you use the other phone.
   data SIM, hotspot, Bluetooth tethering, airplane mode, network mode per SIM, Share VPN), the audio self-test, the
   Link log, **Send a problem report** (one `.txt` file for an issue, numbers and names removed), pairing and unpairing.
 - **Updates** (Link › This phone › Check for updates): the same code as the Android app's Settings › Updates (`client/.../update`, a copy of `app/.../update`):
-  `Tether-Client-<version>.apk` from the latest GitHub release, checked against `SHA256SUMS` and the installed app's
+  `Homecell-Client-<version>.apk` from the latest GitHub release, checked against `SHA256SUMS` and the installed app's
   signing key, installed through Android's installer after the user confirms. See
   [Updating the Android apps](INSTALL.md#updating-the-android-apps).
 - **tel: links**: `ACTION_DIAL`, `ACTION_VIEW` and `ACTION_CALL` for `tel:` are registered, so tapping a number in

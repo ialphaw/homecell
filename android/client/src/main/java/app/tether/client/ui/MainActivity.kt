@@ -56,7 +56,7 @@ class MainActivity : Activity() {
     private val tabs = ArrayList<TabView>()
     private var tab = TAB_KEYPAD
     private val listener: () -> Unit = { render() }
-    private val updater by lazy { Updater.get(this, "Tether-Client") }
+    private val updater by lazy { Updater.get(this, "Homecell-Client") }
     private var query = ""
     private var number = StringBuilder()
     private var list: ListView? = null

@@ -8,15 +8,15 @@ title: FAQ
 
 ### How do I download it?
 
-From the [latest release](https://github.com/amirwmr/tether/releases/latest): `Tether-A54-….apk` for the Android
-phone with the SIMs, `Tether-…-unsigned.ipa` for the iPhone, `Tether-Client-….apk` for a second Android phone.
+From the [latest release](https://github.com/ialphaw/homecell/releases/latest): `Homecell-Android-….apk` for the Android
+phone with the SIMs, `Homecell-…-unsigned.ipa` for the iPhone, `Homecell-Client-….apk` for a second Android phone.
 Which one you need: [Install guide, section 2](INSTALL.md#2-download).
 
 ### How do I install the .ipa? Do I need a Mac?
 
 No Mac is needed. Sideload the IPA with your own Apple ID using SideStore (a computer once, then refreshes on the
 iPhone), AltStore (Mac or Windows) or Sideloadly (Mac or Windows); TrollStore on the iOS versions it supports. Add
-the source `https://github.com/amirwmr/tether/releases/latest/download/altstore.json` in SideStore or AltStore to get
+the source `https://github.com/ialphaw/homecell/releases/latest/download/altstore.json` in SideStore or AltStore to get
 updates. Step by step: [Install the iPhone app](INSTALL.md#4-install-the-iphone-app).
 
 ### Why does the iPhone app stop opening after a week?
@@ -27,7 +27,7 @@ expire.
 
 ### Does it work Android to Android?
 
-Yes. Install `Tether-Client-….apk` on the second Android phone (Android 10+) and pair it with the SIM phone's QR
+Yes. Install `Homecell-Client-….apk` on the second Android phone (Android 10+) and pair it with the SIM phone's QR
 code. It has calls with audio, texts, contacts, recents and the Link switches
 ([ANDROID-CLIENT.md](ANDROID-CLIENT.md)). It is new and so far tested against a simulated phone, not yet on two
 real Android phones: reports are welcome.

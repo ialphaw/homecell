@@ -28,13 +28,13 @@ the SIMs must be Android.
 
 ## 2. Download
 
-All files are on the [latest release](https://github.com/amirwmr/tether/releases/latest):
+All files are on the [latest release](https://github.com/ialphaw/homecell/releases/latest):
 
 | File | Install it on |
 | --- | --- |
-| `Tether-A54-<version>.apk` | **The Android phone with the SIM cards.** Everyone needs this one. ("A54" is the phone it was first made for; it works on other Android phones too.) |
-| `Tether-<version>-unsigned.ipa` | **Your iPhone or iPad.** Install it with a sideloading tool and your own Apple ID (section 4). |
-| `Tether-Client-<version>.apk` | **A second Android phone** in your hand, instead of an iPhone. |
+| `Homecell-Android-<version>.apk` | **The Android phone with the SIM cards.** Everyone needs this one. ("A54" is the phone it was first made for; it works on other Android phones too.) |
+| `Homecell-<version>-unsigned.ipa` | **Your iPhone or iPad.** Install it with a sideloading tool and your own Apple ID (section 4). |
+| `Homecell-Client-<version>.apk` | **A second Android phone** in your hand, instead of an iPhone. |
 | `SHA256SUMS` | Checksums, if you want to verify the downloads ([RELEASING.md](RELEASING.md)) |
 
 From 1.2.0 the APKs are signed with the project's release key (certificate SHA-256
@@ -44,7 +44,7 @@ key: to move from one of those to 1.2.0, uninstall the old app first (your pairi
 
 ## 3. Install the Android app (the phone with the SIMs)
 
-1. On the Android phone, open the release page in the browser and download `Tether-A54-….apk`.
+1. On the Android phone, open the release page in the browser and download `Homecell-Android-….apk`.
 2. Open the downloaded file. Android asks to allow installing from this source (the browser or Files app): allow it,
    go back and tap **Install**. Play Protect may warn about an unknown app: tap **More details › Install anyway**.
    On Samsung phones, **Auto Blocker** (Settings › Security and privacy) must be off to install APKs.
@@ -96,7 +96,7 @@ implies, whichever tool you use:
 The source for SideStore and AltStore (add it once, then install and update from inside the app):
 
 ```
-https://github.com/amirwmr/tether/releases/latest/download/altstore.json
+https://github.com/ialphaw/homecell/releases/latest/download/altstore.json
 ```
 
 ### Option A: SideStore (refreshes on the iPhone itself; computer needed once)
@@ -121,7 +121,7 @@ https://github.com/amirwmr/tether/releases/latest/download/altstore.json
 ### Option C: Sideloadly (Mac or Windows)
 
 1. Install [Sideloadly](https://sideloadly.io) on a Mac or Windows PC (Windows: iTunes and iCloud from Apple's site).
-2. Download `Tether-<version>-unsigned.ipa` from the release to the computer.
+2. Download `Homecell-<version>-unsigned.ipa` from the release to the computer.
 3. Connect the iPhone with USB, drag the IPA into Sideloadly, type your Apple ID, **Start**.
 4. Repeat within 7 days (Sideloadly can refresh automatically while the computer is on).
 
