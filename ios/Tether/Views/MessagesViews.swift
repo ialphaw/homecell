@@ -412,6 +412,8 @@ struct ThreadView: View {
     @State private var confirmDeletePicked = false
     @State private var selectingText: Sms?
     @State private var forwarding: ForwardDraft?
+    /// The transcript follows its end until the user scrolls it (see onScrollGeometryChange).
+    @State private var pinnedToEnd = true
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
 
@@ -498,6 +500,7 @@ struct ThreadView: View {
                     if window.lowerBound > 0 {
                         Button {
                             let first = all[window.lowerBound].message.id
+                            pinnedToEnd = false
                             shownCount += ThreadWindow.page
                             DispatchQueue.main.async { proxy.scrollTo(first, anchor: .top) }
                         } label: {
@@ -539,8 +542,22 @@ struct ThreadView: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
             }
             .accessibilityIdentifier("thread.transcript")
+            // A solid edge under the composer: the messages end at the bar instead of showing through and below the
+            // floating field (owner, 2026-12-18: "the input just comes up with the scroll").
+            .scrollEdgeEffectStyle(.hard, for: .bottom)
             .defaultScrollAnchor(.bottom)
             .bottomAnchoredCompat(proxy, last: reacted.messages.isEmpty ? nil : ThreadView.endID)
+            // The first position is taken before every bubble and the composer have their final sizes, and the
+            // conversation opened with its newest message under the field (owner, 2026-12-18). Until the transcript is
+            // touched, any change of its content, viewport or insets brings the end back above the composer.
+            .onScrollGeometryChange(for: [CGFloat].self) { g in
+                [g.contentSize.height, g.containerSize.height, g.contentInsets.bottom]
+            } action: { _, _ in
+                if pinnedToEnd { proxy.scrollTo(ThreadView.endID, anchor: .bottom) }
+            }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { pinnedToEnd = false }
+            }
             .scrollDismissesKeyboard(.interactively)
             // A new text, a sent text taking its place from the Android phone (same count, new id) or its status changing:
             // to the end, after the layout has the new rows.

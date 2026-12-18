@@ -582,14 +582,20 @@ struct SimPicker: View {
                 .onAppear { hideKeyboard() }   // the menu must not open under / over the keyboard
             } label: {
                 if let height {
-                    HStack(spacing: 5) {
-                        Image(systemName: "simcard").font(.subheadline)
-                        Text(label).font(.subheadline.weight(.medium)).lineLimit(1)
+                    // A round glass button of the field's height, as the "+" beside the field in Messages: the SIM card
+                    // with the chosen SIM's initial on it. Its full name is the button's accessibility label.
+                    ZStack {
+                        Image(systemName: "simcard.fill").font(.system(size: height * 0.52))
+                            .foregroundStyle(Color.accentColor)
+                        Text(String(label.prefix(1)).uppercased())
+                            .font(.system(size: height * 0.26, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.white)
+                            .offset(y: height * 0.04)
                     }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 12)
-                    .frame(height: height)
-                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .frame(width: height, height: height)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(label))
                 } else {
                     HStack(spacing: 4) {
                         Image(systemName: "simcard")

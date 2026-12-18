@@ -428,27 +428,34 @@ struct AudioRouteMenu: View {
     var body: some View {
         let onAccessory = !call.route.isBuiltIn
         let on = onAccessory || call.speaker
-        Menu {
-            Picker("Audio", selection: Binding(
-                get: { call.selectedRoute },
-                set: { select($0) }
-            )) {
-                ForEach(call.routes) { route in
-                    Label(route.id == RouteOption.speakerID ? String(localized: "Speaker") : route.name,
-                          systemImage: Self.icon(route.kind))
-                        .tag(route.id)
+        // The menu sits behind the face with an empty circle as its label. With the face as the menu's label, iOS
+        // drew a dark disc of its own under it, peeking out below the white circle (iPhone only, owner 2026-12-18).
+        VStack(spacing: 8) {
+            ZStack {
+                Menu {
+                    Picker("Audio", selection: Binding(
+                        get: { call.selectedRoute },
+                        set: { select($0) }
+                    )) {
+                        ForEach(call.routes) { route in
+                            Label(route.id == RouteOption.speakerID ? String(localized: "Speaker") : route.name,
+                                  systemImage: Self.icon(route.kind))
+                                .tag(route.id)
+                        }
+                    }
+                } label: {
+                    Color.clear.frame(width: 78, height: 78).contentShape(Circle())
                 }
-            }
-        } label: {
-            VStack(spacing: 8) {
+                .accessibilityLabel(Text("Audio"))
                 RoundFace(icon: Self.icon(call.route == .receiver ? .speaker : call.route), on: on)
-                Text("Audio").font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
+            Text("Audio").font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                .accessibilityHidden(true)
         }
-        .buttonStyle(PressScale())
         .opacity(enabled ? 1 : 0.45)
         .selectionHaptic(trigger: call.selectedRoute)
-        .accessibilityLabel(Text("Audio"))
     }
 }
 

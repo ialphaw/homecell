@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- iPhone: a conversation opens with its newest message above the text field, no longer hidden under it.
+- iPhone: messages no longer show through and below the text field; the field sits on a solid bar.
+- iPhone: the SIM button beside the text field is a round button with the SIM's initial.
+- iPhone: the Audio button on the call screen no longer has a dark disc peeking out under it.
+
 ## 2.0.0 — 2026-12-17
 
 The first Homecell release: Tether 1.3.8 forked, renamed and rebuilt for one owner's two phones (an Android phone with

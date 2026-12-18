@@ -239,6 +239,26 @@ final class MessagesUITests: TetherUITestCase {
         XCTAssertTrue(again.isHittable, "the newest message is not on screen the second time")
     }
 
+    /// With animations on, as on the phone: the conversation opened with its newest message under the composer, the
+    /// field floating over the transcript's last bubble (owner, 2026-12-18). `isHittable` is no proof (it held for a
+    /// bubble behind the field), so this compares frames.
+    func testTheNewestMessageOpensAboveTheComposer() {
+        launch(["-TetherDemoLongThread"], animated: true)
+        let newest = wait(text("The newest demo message"), "the long conversation did not open")
+        let composer = element("thread.composer")
+        sleep(2)   // the push and the first layout settled
+        XCTAssertLessThanOrEqual(newest.frame.maxY, composer.frame.minY,
+                                 "the newest message \(newest.frame) is under the composer \(composer.frame)")
+        // Read the older messages and come back to the end: the same.
+        let transcript = element("thread.transcript")
+        transcript.swipeDown(velocity: .fast)
+        transcript.swipeUp(velocity: .fast)
+        transcript.swipeUp(velocity: .fast)
+        sleep(2)
+        XCTAssertLessThanOrEqual(newest.frame.maxY, composer.frame.minY,
+                                 "back at the end, the newest message \(newest.frame) is under the composer \(composer.frame)")
+    }
+
     func testConversationRowMenu() {
         launch()
         openMessages()
