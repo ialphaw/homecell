@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.1 — 2026-12-18
+
 - iPhone: a conversation opens with its newest message above the text field, no longer hidden under it.
 - iPhone: messages no longer show through and below the text field; the field sits on a solid bar.
 - iPhone: the SIM button beside the text field is a round button with the SIM's initial.
