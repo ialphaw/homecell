@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.2 — 2026-12-18
+
 - iPhone: cancelling a Messages search brings the list back at the top, with its title, search field and full tab bar, instead of half-way down under a blurred band.
 
 ## 2.0.1 — 2026-12-18
