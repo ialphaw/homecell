@@ -50,7 +50,7 @@ struct RootView: View {
                 LinkView()
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabBarMinimizeBehavior(router.messagesSearching ? .never : .onScrollDown)
         .modifier(TabViewBottomAccessoryModifier(isEnabled: hasBottomAccessory, transition: callTransition))
         .overlay(alignment: .bottom) {
             if model.lastError != nil || model.notice != nil {

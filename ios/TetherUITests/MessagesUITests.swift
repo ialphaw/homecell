@@ -83,6 +83,36 @@ final class MessagesUITests: TetherUITestCase {
         wait(bubble(6), "a conversation hit did not open it")
     }
 
+    /// A phrase found in many texts, the results scrolled, then the search cancelled: the conversation list must come
+    /// back whole, with its title, its first row and the tab bar, not under a blurred band (2.0.1 on a real phone).
+    func testCancellingAScrolledSearchBringsTheListBack() {
+        launch(["-TetherDemoManyThreads"], animated: true)
+        openMessages()
+        let field = app.searchFields.firstMatch
+        if !field.exists { app.swipeDown() }
+        tap(field)
+        field.typeText("login code")
+        wait(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'searchHit.'")).firstMatch,
+             "no hit for the phrase")
+        app.swipeUp(); app.swipeUp()
+        snap("search-scrolled")
+        let cancel = app.buttons["Close"].exists ? app.buttons["Close"] : app.buttons["Cancel"]
+        tap(cancel)
+        sleep(2)
+        snap("after-cancel")
+        let first = wait(conversation(1), "the newest conversation is missing after cancelling the search")
+        XCTAssertTrue(first.isHittable, "the first conversation is covered after cancelling the search")
+        XCTAssertTrue(app.searchFields.firstMatch.isHittable, "the list did not come back at the top (search field hidden)")
+        XCTAssertTrue(app.tabBars.buttons["Recents"].isHittable, "the tab bar stayed shrunk after cancelling the search")
+    }
+
+    private func snap(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
     func testSearchWithoutHitsSaysNoResults() {
         launch()
         openMessages()

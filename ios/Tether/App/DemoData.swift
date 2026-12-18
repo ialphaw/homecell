@@ -72,6 +72,15 @@ extension AppModel {
                 id += 1
             }
         }
+        // -TetherDemoManyThreads: 40 more conversations, each with a login code, so a search fills more than a screen.
+        if args.contains("-TetherDemoManyThreads") {
+            for k in 0..<40 {
+                sms.append(Sms(id: id, thread: Int64(100 + k), addr: "+1000000\(String(format: "%04d", 100 + k))",
+                               body: "Your login code is \(100_000 + k * 7). Do not share it.",
+                               date: now - Int64(60 + k) * 60_000, box: 1, read: true, sub: 3))
+                id += 1
+            }
+        }
         injectDemo(sms: sms, contacts: contacts, recents: recents,
                    status: StatusBody(device: "Android phone", battery: 82, charging: false,
                                       sims: [SimInfo(slot: 0, sub: 3, name: "Personal", carrier: "Carrier A", signal: 4, net: "LTE", service: "in"),

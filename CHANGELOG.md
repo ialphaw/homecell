@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- iPhone: cancelling a Messages search brings the list back at the top, with its title, search field and full tab bar, instead of half-way down under a blurred band.
+
 ## 2.0.1 — 2026-12-18
 
 - iPhone: a conversation opens with its newest message above the text field, no longer hidden under it.

@@ -96,6 +96,9 @@ final class ProblemMetricSubscriber: NSObject, MXMetricManagerSubscriber {
 final class Router {
     static let shared = Router()
     var tab: Tab = .messages
+    /// Messages is showing search results: the tab bar stays full size meanwhile. Scrolled results used to shrink it,
+    /// and cancelling put back a list already at the top, so nothing scrolled up to bring it back.
+    var messagesSearching = false
     var openThread: Int64?
     private(set) var expectedIncomingCid: String?
     @ObservationIgnored private var expectedIncomingAt: Date?

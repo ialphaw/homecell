@@ -144,6 +144,9 @@ struct MessagesView: View {
                 }
             }
             .listStyle(.plain)
+            // Results and the conversation list are separate lists, as in Messages: leaving a scrolled search used to
+            // keep the results' offset, so the list came back half-way down under a blurred band, title and search gone.
+            .id(!search.isEmpty && !selecting)
             .accessibilityIdentifier("messages.list")
             .environment(\.editMode, $editMode)
             .overlay {
@@ -202,6 +205,7 @@ struct MessagesView: View {
             // starts, instead of both jumping in after the conversation has slid away.
             .toolbar(selecting || inConversation ? .hidden : .automatic, for: .tabBar)
             .onChangeCompat(of: path.isEmpty) { empty in withAnimation(.smooth) { inConversation = !empty } }
+            .onChangeCompat(of: !search.isEmpty && !selecting) { router.messagesSearching = $0 }
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     if selecting {
